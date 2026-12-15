@@ -18,7 +18,6 @@ export function mountTv(tv: HTMLElement) {
   const sctx = spill.getContext('2d')!;
   const spillMask = new Image();
   spillMask.src = '/tv/spill-mask.png';
-  const osd = q('.tv-osd');
   const wake = q<HTMLButtonElement>('.tv-wake');
   const powerBtn = q<HTMLButtonElement>('[data-btn="power"]');
   const dial = mount(host);
@@ -73,23 +72,18 @@ export function mountTv(tv: HTMLElement) {
   const glow = new Float32Array(36);
   const glowSrc = dial.glow();
 
-  // ── On-screen display: the channel, and the menu's channel list ──
-  let osdTimer = 0;
-  const showOsd = (html: string, kind: string, ms: number) => {
-    if (!on) return;
-    osd.innerHTML = html;
-    osd.dataset.kind = kind;
-    osd.classList.add('on');
-    clearTimeout(osdTimer);
-    osdTimer = window.setTimeout(() => osd.classList.remove('on'), ms);
+  // ── The menu: the channel list, on the set's own display (drawn by the tube, like the number) ──
+  let menuUp = false, menuTimer = 0;
+  const MENU_MS = 3200;
+  const menuRows = () => NAMES.map((n, i) => `${String(i + 1).padStart(2, '0')}  ${n.toUpperCase()}`);
+  const showMenu = () => {
+    menuUp = true;
+    dial.osdMenu({ title: 'CHANNELS', rows: menuRows(), sel: dial.state().channel }, MENU_MS);
+    clearTimeout(menuTimer);
+    menuTimer = window.setTimeout(hideMenu, MENU_MS + 300);
   };
-  const hideOsd = () => { clearTimeout(osdTimer); osd.classList.remove('on'); };
-  const menuOsd = (toggle = true) => {
-    if (toggle && osd.classList.contains('on') && osd.dataset.kind === 'menu') { hideOsd(); return; }
-    const ch = dial.state().channel;
-    const rows = NAMES.map((n, i) => `<li class="${i === ch ? 'sel' : ''}"><span>${String(i + 1).padStart(2, '0')}</span>${n.toUpperCase()}</li>`).join('');
-    showOsd(`<div class="osd-menu"><p>CHANNELS</p><ol>${rows}</ol></div>`, 'menu', 3200);
-  };
+  const hideMenu = () => { if (!menuUp) return; menuUp = false; clearTimeout(menuTimer); dial.osdMenu(null); };
+  const menuOsd = () => { if (!on) return; if (menuUp) hideMenu(); else showMenu(); };
   let lastCh = 0, inkDark = false;
 
   // ── Power ──
@@ -99,7 +93,7 @@ export function mountTv(tv: HTMLElement) {
     dial.power(on);
     tv.classList.toggle('is-on', on);
     if (on) tv.classList.add('was-on');
-    else { offAt = now(); hideOsd(); }
+    else { offAt = now(); hideMenu(); }
     wake.hidden = on;
     powerBtn.setAttribute('aria-pressed', String(on));
     host.setAttribute('aria-hidden', String(!on));
@@ -199,11 +193,11 @@ export function mountTv(tv: HTMLElement) {
       let lum = 0;
       for (let i = 0; i < 12; i++) lum += (0.2126 * glow[i * 3] + 0.7152 * glow[i * 3 + 1] + 0.0722 * glow[i * 3 + 2]) / 12;
       const want = inkDark ? lum > 0.45 : lum > 0.58;
-      if (want !== inkDark) { inkDark = want; osd.classList.toggle('ink-dark', inkDark); dial.osdInk(inkDark ? 'dark' : 'light'); }
+      if (want !== inkDark) { inkDark = want; dial.osdInk(inkDark ? 'dark' : 'light'); }
     }
     if (on && st.channel !== lastCh) {
       lastCh = st.channel;
-      if (osd.classList.contains('on') && osd.dataset.kind === 'menu') menuOsd(false);
+      if (menuUp) showMenu();
     }
     const busy = on || pw > 0 || t - offAt < 3.5;
     if (busy) requestAnimationFrame(frame); else running = false;

@@ -36,7 +36,6 @@ const buttons = [
         <div class="tv-black tv-glassed" aria-hidden="true"></div>
         <div class="tv-screen tv-glassed" data-du="dial" data-dial-mode="scroll" data-dial-power="manual" data-dial-hint="off" data-dial-glass="bare" data-dial-osd-inset="0.12" data-dial-osd="phosphor" data-dial-snap="glide"
           role="img" aria-label="Let's du this, on six channels: scroll or tap the screen, or use CH, to change the channel"></div>
-        <div class="tv-osd" aria-live="polite"></div>
         <img class="tv-glare tv-glassed" src="/tv/glare.webp" alt="" aria-hidden="true" draggable="false" />
         <div class="tv-after tv-glassed" aria-hidden="true"></div>
         <img class="tv-bezel" src="/tv/bezel.webp" alt="" aria-hidden="true" draggable="false" />
@@ -143,28 +142,6 @@ const buttons = [
       /* until the set is first switched on, POWER breathes */
       .tv:not(.was-on) .tv-btn-power .cap { animation: tv-breathe 2.2s ease-in-out infinite; }
       @keyframes tv-breathe { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.6); } }
-
-      /* ── On-screen display: phosphor green, inside the picture ── */
-      .tv-osd {
-        position: absolute; pointer-events: none; display: grid; place-items: start end; padding: 9% 9% 0 0;
-        font: 700 calc(var(--W) * .02)/1 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: .1em; color: #8dffa6;
-        text-shadow: 0 0 calc(var(--W) * .006) #5dff86b0, 0 0 1px #d9ffe3; opacity: 0; transition: opacity .12s steps(2, end);
-      }
-      .tv-osd.on { opacity: 1; }
-      /* on a light picture the figures are dark, as a set's OSD switches to on a bright field */
-      .tv-osd.ink-dark {
-        color: rgb(18 20 26 / .76);
-        text-shadow: calc(var(--W) * -.0011) 0 0 rgb(0 70 105 / .3), calc(var(--W) * .0011) 0 0 rgb(120 0 30 / .3), 0 0 calc(var(--W) * .0016) rgb(18 20 26 / .55);
-        -webkit-mask: repeating-linear-gradient(180deg, #000 0 2px, #0008 2px 3px); mask: repeating-linear-gradient(180deg, #000 0 2px, #0008 2px 3px);
-      }
-      .osd-ch { display: grid; justify-items: end; gap: calc(var(--W) * .008); font-size: calc(var(--W) * .04); }
-      .osd-ch small { font-size: calc(var(--W) * .016); }
-      .tv-osd[data-kind='menu'] { place-items: center start; padding: 0 0 0 12%; }
-      .osd-menu p { margin: 0 0 calc(var(--W) * .016); }
-      .osd-menu ol { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(var(--W) * .009); }
-      .osd-menu li { display: flex; gap: calc(var(--W) * .018); opacity: .78; }
-      .osd-menu li.sel { opacity: 1; }
-      .osd-menu li.sel::before { content: '▸'; margin-left: calc(var(--W) * -.026); width: calc(var(--W) * .008); }
 
 
       @media (prefers-reduced-motion: reduce) {

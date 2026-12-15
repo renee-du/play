@@ -97,6 +97,8 @@ export interface DialControl {
   glow(): Float32Array;
   /** The on-screen figures' ink (data-dial-osd="phosphor"): 'dark' on a light picture, 'light' otherwise. */
   osdInk(ink: 'dark' | 'light'): void;
+  /** (data-dial-osd="phosphor") a menu on the set's display for `ms`, or null to take it down. */
+  osdMenu(menu: { title: string; rows: string[]; sel: number } | null, ms?: number): void;
 }
 
 const GLOW_FRAG = `
@@ -265,6 +267,56 @@ export function mount(host: HTMLElement): DialControl {
   const mouse = { x: 0, y: 0, hover: 0, tx: 0, ty: 0, in: 0, px: 0, py: 0, vel: 0 };
 
   let osdInkDark = false;   // (phosphor OSD) dark figures for a light picture: osdInk()
+  let osdMenu: { title: string; rows: string[]; sel: number } | null = null;   // (phosphor OSD) a menu: osdMenu()
+  // data-dial-osd="phosphor": the set's own display, drawn by the tube over the whole picture (so it
+  // bends, scans and blooms with it): the channel number top right and, when up, a menu. Glowing
+  // green figures; on a light picture dark ones, the bright field bleeding into them and the three
+  // beams not quite converging (a cyan edge one side, a red edge the other).
+  const drawPhosphorOsd = (label: string, big: number) => {
+    const s = dpr, W2 = Math.round(w * s), H2 = Math.round(h * s);
+    if (W2 !== osdCanvas.width || H2 !== osdCanvas.height) { osdCanvas.width = W2; osdCanvas.height = H2; osdTex.dispose(); }
+    const c = osdCtx;
+    c.clearRect(0, 0, W2, H2);
+    c.font = `700 ${big}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+    c.textBaseline = 'middle';
+    const ink = (text: string, x: number, y: number, align: CanvasTextAlign, a = 1) => {
+      c.textAlign = align;
+      if (osdInkDark) {
+        c.filter = `blur(${(0.75 * s).toFixed(2)}px)`;
+        const f = 0.9 * s;
+        c.globalAlpha = 0.32 * a;
+        c.fillStyle = 'rgb(0, 70, 105)'; c.fillText(text, x - f, y);
+        c.fillStyle = 'rgb(120, 0, 30)'; c.fillText(text, x + f, y);
+        c.globalAlpha = 0.74 * a;
+        c.fillStyle = 'rgb(18, 20, 26)'; c.fillText(text, x, y);
+      } else {
+        c.filter = `blur(${(0.45 * s).toFixed(2)}px)`;
+        c.globalAlpha = a;
+        c.shadowColor = 'rgba(90, 255, 140, 0.75)'; c.shadowBlur = big * 0.45;
+        c.fillStyle = '#7dff9c'; c.fillText(text, x, y);
+        c.shadowBlur = 0;
+        c.fillStyle = 'rgba(225, 255, 232, 0.9)'; c.fillText(text, x, y);
+      }
+      c.globalAlpha = 1; c.filter = 'none';
+    };
+    const inset0 = parseFloat(host.dataset.dialOsdInset ?? '');
+    const ins = (inset0 > 0 ? inset0 * w : 30) * s;
+    ink(label, W2 - ins - big * 0.2, ins + big * 0.75, 'right');
+    if (osdMenu) {
+      const lh = big * 1.6, x0 = ins + big * 1.8;
+      let y = H2 / 2 - ((osdMenu.rows.length + 1.4) * lh) / 2 + lh / 2;
+      ink(osdMenu.title, x0, y, 'left');
+      y += lh * 1.4;
+      osdMenu.rows.forEach((r, i) => {
+        const sel = i === osdMenu!.sel;
+        if (sel) ink('▸', x0 - big * 1.2, y, 'left');
+        ink(r, x0, y, 'left', sel ? 1 : 0.72);
+        y += lh;
+      });
+    }
+    osdTex.needsUpdate = true;
+    crtU.uOsd.value.set(0, 0, W2, H2);
+  };
   const drawOsd = (n: number) => {
     const s = dpr;
     const classic = mode === 'remote';   // the remote brings up the old green on-screen display
@@ -272,6 +324,7 @@ export function mount(host: HTMLElement): DialControl {
     const phosphor = host.dataset.dialOsd === 'phosphor';
     const big = Math.round((h < 380 ? 13 : 18) * (classic ? 1.45 : 1) * s);   // with the total: "02 / 06"
     const label = `${pad(n)} / ${pad(N - 1)}`;
+    if (phosphor) { drawPhosphorOsd(label, big); return; }
     // resize only when the size changes, and then let the texture go: a CanvasTexture's storage is
     // fixed at its first size, so a resized canvas would otherwise leave the old label on screen
     const ow = Math.round(big * 6.8), oh = Math.round(big * 1.5);
@@ -285,36 +338,6 @@ export function mount(host: HTMLElement): DialControl {
     c.textBaseline = 'middle'; c.textAlign = 'right';
     const x = osdCanvas.width - big * 0.2, y = osdCanvas.height / 2;
     // bright figures with a dark keyline, so they read on every station
-    if (phosphor) {
-      // a soft halo of glow, then the figures, a touch out of focus, as the beam draws them
-      c.filter = `blur(${(0.45 * s).toFixed(2)}px)`;
-      if (osdInkDark) {
-        // on a light picture: the figures are the phosphor held dark, so the bright field bleeds into
-        // them (soft, not quite black, a little of the picture through) and the three beams don't
-        // quite converge (a cyan edge one side, a red edge the other)
-        c.filter = `blur(${(0.75 * s).toFixed(2)}px)`;
-        const f = 0.9 * s;
-        c.globalAlpha = 0.32;
-        c.fillStyle = 'rgb(0, 70, 105)'; c.fillText(label, x - f, y);
-        c.fillStyle = 'rgb(120, 0, 30)'; c.fillText(label, x + f, y);
-        c.globalAlpha = 0.74;
-        c.fillStyle = 'rgb(18, 20, 26)'; c.fillText(label, x, y);
-        c.globalAlpha = 1;
-      } else {
-        c.shadowColor = 'rgba(90, 255, 140, 0.75)'; c.shadowBlur = big * 0.45;
-        c.fillStyle = '#7dff9c';
-        c.fillText(label, x, y);
-        c.shadowBlur = 0;
-        c.fillStyle = 'rgba(225, 255, 232, 0.9)';
-        c.fillText(label, x, y);
-      }
-      c.filter = 'none';
-      osdTex.needsUpdate = true;
-      const inset0 = parseFloat(host.dataset.dialOsdInset ?? '');
-      const ins = (inset0 > 0 ? inset0 * w : 30) * s;
-      crtU.uOsd.value.set(w * s - ins - osdCanvas.width, h * s - ins - osdCanvas.height, osdCanvas.width, osdCanvas.height);
-      return;
-    }
     c.lineJoin = 'round';
     c.strokeStyle = 'rgba(6, 8, 30, 0.9)'; c.lineWidth = big * 0.16;
     c.strokeText(label, x, y);
@@ -990,5 +1013,11 @@ export function mount(host: HTMLElement): DialControl {
     glow() { glowOn = true; return glowData; },
     /** (data-dial-osd="phosphor") the figures' ink: 'dark' for a light picture, 'light' (green) otherwise. */
     osdInk(ink: 'dark' | 'light') { const d = ink === 'dark'; if (d !== osdInkDark) { osdInkDark = d; drawOsd(shown); } },
+    osdMenu(menu: { title: string; rows: string[]; sel: number } | null, ms = 3200) {
+      osdMenu = menu;
+      drawOsd(shown);
+      osdShownAt = menu ? clock + ms / 1000 - 1.8 : -10;   // the display holds for ms, then fades
+      if (!menu) osdA = 0;
+    },
   };
 }
