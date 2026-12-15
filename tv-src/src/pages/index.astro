@@ -1,0 +1,176 @@
+---
+// /tv: "let's du this" on a small black portable television, alone on white. The set is a
+// photograph (public/tv/set.webp, the reference, its VOL buttons taken out); the picture is the
+// channel dial, laid into the photo's glass (scripts/tv/tv.ts). The CH, MENU and POWER buttons
+// are the photo's own caps, cut out so they can be pressed.
+import '@fontsource/inter-tight/500.css';
+import '@fontsource/inter-tight/600.css';
+
+// Positions in the photo (1200 x 1000 px; everything is placed in widths of it, --W).
+const px = (n: number) => +(n / 1200).toFixed(5);
+const glass = { x: px(152), y: px(119), w: px(833), h: px(597) };
+const CY = px(820), R = px(13.5);
+const buttons = [
+  { btn: 'ch-', x: px(467.8), rx: R, ry: R, label: 'Previous channel (hold to scan)' },
+  { btn: 'ch+', x: px(517.1), rx: R, ry: R, label: 'Next channel (hold to scan)' },
+  { btn: 'menu', x: px(590.4), rx: R, ry: R, label: 'Menu' },
+  { btn: 'power', x: px(674.4), rx: px(21.5), ry: px(12.5), label: 'Power' },
+];
+---
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#fefefe" />
+    <title>let's du this, on TV</title>
+    <meta name="description" content="Renee Du's “let's du this”, on six channels of a little black television." />
+    <link rel="preload" as="image" href="/tv/set.webp" />
+    <link rel="preload" as="image" href="/tv/bezel.webp" />
+    <link rel="preload" as="image" href="/tv/glare.webp" />
+  </head>
+  <body>
+    <main class="stage">
+      <div class="tv" data-tv style={`--gx:${glass.x};--gy:${glass.y};--gw:${glass.w};--gh:${glass.h};--cy:${CY}`}>
+        <img class="tv-set" src="/tv/set.webp" alt="" draggable="false" />
+        <div class="tv-floor" aria-hidden="true"></div>
+        <div class="tv-black tv-glassed" aria-hidden="true"></div>
+        <div class="tv-screen tv-glassed" data-du="dial" data-dial-mode="scroll" data-dial-power="manual" data-dial-hint="off" data-dial-glass="bare" data-dial-osd-inset="0.12" data-dial-osd="phosphor" data-dial-snap="glide"
+          role="img" aria-label="Let's du this, on six channels: scroll or tap the screen, or use CH, to change the channel"></div>
+        <div class="tv-osd" aria-live="polite"></div>
+        <img class="tv-glare tv-glassed" src="/tv/glare.webp" alt="" aria-hidden="true" draggable="false" />
+        <div class="tv-after tv-glassed" aria-hidden="true"></div>
+        <img class="tv-bezel" src="/tv/bezel.webp" alt="" aria-hidden="true" draggable="false" />
+        <canvas class="tv-rim" aria-hidden="true"></canvas>
+        <canvas class="tv-spill" width="600" height="500" aria-hidden="true"></canvas>
+        <button type="button" class="tv-wake" aria-label="Turn the television on"></button>
+        <div class="tv-controls" role="group" aria-label="Television controls">
+          {buttons.map((b) => (
+            <button type="button" class:list={['tv-btn', `tv-btn-${b.btn.replace(/[+-]/, '')}`]} data-btn={b.btn}
+              style={`--x:${b.x};--rx:${b.rx};--ry:${b.ry}`} aria-label={b.label} {...(b.btn === 'power' ? { 'aria-pressed': 'false' } : {})}>
+              <span class="well"></span><span class="cap"></span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </main>
+
+    <script>
+      import { mountTv } from '../scripts/tv/tv';
+      const tv = document.querySelector<HTMLElement>('[data-tv]');
+      if (tv) mountTv(tv);
+    </script>
+
+    <style is:global>
+      :root { --font-primary: 'Inter Tight', system-ui, sans-serif; --ease-out: cubic-bezier(.23, 1, .32, 1); color-scheme: light; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      /* the photo's own backdrop, so the set sits on it seamlessly */
+      body { background: #fefefe; font-family: var(--font-primary); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+      .stage { position: relative; min-height: 100svh; display: grid; place-items: center; padding: 8px 0 40px; }
+
+      /* Everything is placed in widths of the photo (--W), so the set scales as one piece and
+         nothing waits on script to size it. */
+      .tv {
+        --W: min(96vw, 1440px, calc((100svh - 56px) * 1.2));
+        position: relative; width: var(--W); aspect-ratio: 1200 / 1000;
+        -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+        /* the whole set appears at once, when every piece of it has loaded (scripts/tv/tv.ts) */
+        opacity: 0; transition: opacity .45s var(--ease-out);
+      }
+      .tv.ready { opacity: 1; }
+      @media (prefers-reduced-motion: reduce) { .tv { transition: none; } }
+      .tv > * { position: absolute; }
+      .tv-set { inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+      /* the glass: every layer over it takes the photo's glass outline as its mask */
+      .tv-glassed, .tv-wake, .tv-osd {
+        left: calc(var(--gx) * var(--W)); top: calc(var(--gy) * var(--W));
+        width: calc(var(--gw) * var(--W)); height: calc(var(--gh) * var(--W));
+      }
+      /* the layers under the glass are plain rectangles: the bezel (the photo with its glass cut
+         out) goes back over them, so only the glass shows them; no masks on the WebGL picture */
+      .tv-glassed { pointer-events: none; }
+      .tv-bezel { inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+      /* the screen's border, drawn as vector at the display's resolution over the picture and the
+         bezel's cut: the tube's dark rim, the glass curving away at its edge, a catch of light */
+      .tv-rim { inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+      .tv-black { background: #000; opacity: 0; }
+      /* the picture, added to the glass: black raster leaves the photo's glass as it is */
+      .tv-screen { mix-blend-mode: screen; pointer-events: auto; outline: none; }
+      /* The picture overscans the glass, as a tube's raster does: the bezel crops it. */
+      .tv-screen {
+        --o: .05;
+        left: calc((var(--gx) - var(--o)) * var(--W)); top: calc((var(--gy) - var(--o)) * var(--W));
+        width: calc((var(--gw) + 2 * var(--o)) * var(--W)); height: calc((var(--gh) + 2 * var(--o)) * var(--W));
+      }
+      .tv-screen canvas { display: block; width: 100% !important; height: 100% !important; }
+      .tv:not(.is-on) .tv-screen canvas { pointer-events: none; }
+      .tv-glare { mix-blend-mode: screen; opacity: 0; object-fit: fill; }
+      .tv-after { mix-blend-mode: screen; opacity: 0; --core: 0;
+        background:
+          radial-gradient(circle at 50% 50%, rgb(235 245 255 / calc(var(--core) * 1)) 0, rgb(200 220 255 / calc(var(--core) * .5)) calc(var(--W) * .004), transparent calc(var(--W) * .012)),
+          radial-gradient(ellipse 22% 26% at 50% 50%, #9fb4d455 0%, transparent 100%),
+          radial-gradient(ellipse 70% 70% at 50% 50%, #6b7a9022 0%, transparent 100%); }
+      /* the picture's light on the recess round the glass */
+      .tv-spill { inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; opacity: 0; }
+      /* and a breath of it on the table in front */
+      .tv-floor { left: 20%; right: 20%; top: 93%; height: 7%; pointer-events: none;
+        background: radial-gradient(ellipse 50% 50% at 50% 20%, var(--floor, #fff), transparent 70%);
+        opacity: var(--floor-a, 0); mix-blend-mode: multiply; filter: blur(calc(var(--W) * .02)); }
+      .tv-wake { border: 0; padding: 0; background: transparent; cursor: pointer; border-radius: 8%; z-index: 2; }
+      .tv-wake[hidden] { display: none; }
+      .tv-wake:focus-visible { outline: 2px solid #ffffff70; outline-offset: -12px; }
+
+      /* ── Buttons: each cap is the photo's own, cut out; pressed, it sinks into a dark well ── */
+      .tv-controls { inset: 0; pointer-events: none; z-index: 3; }
+      .tv-btn {
+        position: absolute; left: calc(var(--x) * var(--W)); top: calc(var(--cy) * var(--W));
+        width: calc(var(--rx) * 2 * var(--W)); height: calc(var(--ry) * 2 * var(--W)); translate: -50% -50%;
+        border: 0; padding: 0; background: none; cursor: pointer; pointer-events: auto; touch-action: manipulation; border-radius: 50%;
+      }
+      .tv-btn-power { border-radius: 45% / 50%; }
+      .tv-btn::after { content: ''; position: absolute; inset: calc(min(-7px, var(--W) * -.006)); border-radius: 12px; }
+      .tv-btn .well, .tv-btn .cap { position: absolute; inset: 0; border-radius: inherit; }
+      .tv-btn .well { background: radial-gradient(ellipse at 50% 40%, #000 55%, #0b0b0b 100%); inset: 4%; }
+      .tv-btn .cap {
+        background: url(/tv/set.webp) no-repeat;
+        background-size: var(--W) calc(var(--W) * 1000 / 1200);
+        background-position: calc((var(--rx) - var(--x)) * var(--W)) calc((var(--ry) - var(--cy)) * var(--W));
+        transition: transform .24s cubic-bezier(.3, 1.6, .5, 1), filter .24s var(--ease-out);
+      }
+      @media (hover: hover) { .tv-btn:hover .cap { filter: brightness(1.18); } }
+      .tv-btn.down .cap { transform: translateY(calc(var(--W) * .0013)) scale(.94); filter: brightness(.72); transition: transform 45ms cubic-bezier(.3, 0, .6, 1), filter 45ms; }
+      .tv-btn:focus-visible { outline: 2px solid #ffffff66; outline-offset: 3px; }
+      /* until the set is first switched on, POWER breathes */
+      .tv:not(.was-on) .tv-btn-power .cap { animation: tv-breathe 2.2s ease-in-out infinite; }
+      @keyframes tv-breathe { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.6); } }
+
+      /* ── On-screen display: phosphor green, inside the picture ── */
+      .tv-osd {
+        position: absolute; pointer-events: none; display: grid; place-items: start end; padding: 9% 9% 0 0;
+        font: 700 calc(var(--W) * .02)/1 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: .1em; color: #8dffa6;
+        text-shadow: 0 0 calc(var(--W) * .006) #5dff86b0, 0 0 1px #d9ffe3; opacity: 0; transition: opacity .12s steps(2, end);
+      }
+      .tv-osd.on { opacity: 1; }
+      /* on a light picture the figures are dark, as a set's OSD switches to on a bright field */
+      .tv-osd.ink-dark {
+        color: rgb(18 20 26 / .76);
+        text-shadow: calc(var(--W) * -.0011) 0 0 rgb(0 70 105 / .3), calc(var(--W) * .0011) 0 0 rgb(120 0 30 / .3), 0 0 calc(var(--W) * .0016) rgb(18 20 26 / .55);
+        -webkit-mask: repeating-linear-gradient(180deg, #000 0 2px, #0008 2px 3px); mask: repeating-linear-gradient(180deg, #000 0 2px, #0008 2px 3px);
+      }
+      .osd-ch { display: grid; justify-items: end; gap: calc(var(--W) * .008); font-size: calc(var(--W) * .04); }
+      .osd-ch small { font-size: calc(var(--W) * .016); }
+      .tv-osd[data-kind='menu'] { place-items: center start; padding: 0 0 0 12%; }
+      .osd-menu p { margin: 0 0 calc(var(--W) * .016); }
+      .osd-menu ol { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(var(--W) * .009); }
+      .osd-menu li { display: flex; gap: calc(var(--W) * .018); opacity: .78; }
+      .osd-menu li.sel { opacity: 1; }
+      .osd-menu li.sel::before { content: '▸'; margin-left: calc(var(--W) * -.026); width: calc(var(--W) * .008); }
+
+
+      @media (prefers-reduced-motion: reduce) {
+        .tv:not(.was-on) .tv-btn-power .cap { animation: none; }
+        .tv-btn .cap, .tv-btn.down .cap { transition-duration: 0s; }
+      }
+    </style>
+  </body>
+</html>

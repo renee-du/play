@@ -1,17 +1,4 @@
-var e=`// Footer sign: passes the view- and object-space normals so the fragment
-// shader can tell the letter faces, their bevels and their walls apart.
-varying vec3 vN;     // view-space normal
-varying vec3 vObjN;  // object-space normal; |z| is 1 on a face, 0 on a wall
-varying vec3 vView;  // view-space position
-
-void main() {
-  vObjN = normal;
-  vN = normalize(normalMatrix * normal);
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vView = mv.xyz;
-  gl_Position = projectionMatrix * mv;
-}
-`,t=`// Footer sign: letters cut from the hero's screen. Each face shows the hero
+// Footer sign: letters cut from the hero's screen. Each face shows the hero
 // picture (navy core, blue and violet lobes, after illumination.frag.glsl),
 // held still in screen space so the letters turn through it like windows.
 // The bevel is the hero's lavender rim; the walls are Renee's indigo
@@ -97,4 +84,3 @@ void main() {
   vec3 col = faceCol * face + wallCol * wall + rimCol * bevel;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
-`;export{e as n,t};
