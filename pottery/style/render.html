@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- Renders the built-in painter's designs, e.g. render.html?p=a swan|red star
+     Used to make the style examples in ./examples (sent to image models as references). -->
+<meta charset="utf-8"><title>Clay — design style examples</title>
+<body style="margin:0;background:#fff"><div id="o"></div><script type="module">
+import { paint } from '../design.js';
+const list = (new URLSearchParams(location.search).get('p') || 'purple hibiscus|a white swan on pale blue|turquoise daisy burst|red star|a horse running|cream lily vine').split('|');
+for (const p of list) {
+  const d = paint(p), c = document.createElement('canvas'); c.width = d.width; c.height = d.height;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(d, 0, 0);
+  c.dataset.name = p; c.style.cssText = 'display:block;width:100%;max-width:1024px;margin:0 0 6px'; document.getElementById('o').appendChild(c);
+}
+window.done = true;
+</script>

@@ -1,0 +1,77 @@
+# Clay
+
+A pottery game. You throw a pot from a lump on the wheel, bisque fire it in the kiln, then glaze it by dipping, brushing and blowing glaze bubbles, or type a few words to have a design painted on it. Last, the pot goes into a raku fire and comes out finished.
+
+Open `index.html` from any static server. The game is plain ES modules plus three.js, loaded from jsDelivr, with no build step.
+
+## Files
+
+- `main.js`: the game (scene, wheel, clay, glaze simulation, stages).
+- `design.js`: the design box. It holds the model registry, the art direction and the built-in painter.
+- `style/examples/*.png`: reference images of the design style, rendered by the built-in painter.
+- `style/render.html`: renders more examples, e.g. `style/render.html?p=a swan|red star`.
+
+## The design box and image models
+
+Typing in the box calls `ClayDesign.generate(text)`. If an image model is connected it is asked first. If no model is connected, or the call fails or times out (45 s), the built-in procedural painter draws the design instead, so the box always works.
+
+### Connecting a model (Inkling 2 or any other)
+
+The simplest way is the generic HTTP adapter. Set this before `main.js` loads, e.g. in `index.html`:
+
+```html
+<script>
+  window.CLAY_DESIGN_MODEL = {
+    name: 'inkling-2',
+    endpoint: '/api/design',          // your server or proxy; keep API keys out of the page
+    // optional:
+    headers: { },                      // or (req) => ({ ... })
+    body: req => ({ prompt: req.styledPrompt, negative_prompt: req.negativePrompt, width: 1024, height: 1024 }),
+    pick: json => json.image,          // where the image is in the response
+    sendExamples: true,                // add reference_images: [urls of style/examples] to the default body
+  };
+</script>
+```
+
+You can also do it from code:
+
+```js
+ClayDesign.http({ name: 'inkling-2', endpoint: '/api/design' });
+```
+
+For anything the HTTP adapter doesn't fit, such as streaming, a WebSocket or an SDK, register a model yourself:
+
+```js
+ClayDesign.register('inkling-2', {
+  async generate(req) {
+    // req = { prompt, styledPrompt, negativePrompt, style, examples, width, height, seed, signal }
+    const out = await myClient.images.generate({ prompt: req.styledPrompt, signal: req.signal });
+    return out.url;   // a URL, data URL, Blob, ImageBitmap, <img> or <canvas>
+  },
+}).use('inkling-2');
+```
+
+What the game does with the image:
+
+- A white or paper background is keyed out to transparency automatically. A PNG with real transparency is used as-is.
+- The image is painted onto the side of the pot facing you, as one panel at true scale. Then it melts and softens in the fire with the glaze.
+- If the response has no image, a default `pick` looks in `image`, `url`, `output[0]`, `images[0]`, `data[0].url` and `data[0].b64_json`. Raw base64 is accepted. An `image/*` response body is used directly.
+
+The model API details here are generic. I don't know Inkling 2's actual request format, so set `body` and `pick` to match it. Keep API keys on a server: anything in the page is public.
+
+When the game runs as a claude.ai artifact, the page's security policy blocks requests to other hosts. A model only works when the game is self-hosted, for example on GitHub Pages with your own proxy.
+
+### The art direction
+
+`STYLE` in `design.js` holds a written art direction (`STYLE.prompt`). It is appended to whatever the player types, and goes out as `req.styledPrompt` along with `STYLE.negative` and the example images (`req.examples`). It describes the look of the reference mugs:
+
+- Loose underglaze and wax-resist painting on thrown stoneware.
+- One or two big, simple, abstract motifs in a few confident, gestural brush strokes.
+- No outlines and no crisp edges. Every edge is soft and slightly blurred, as if the glaze melted over it in the kiln.
+- Flat fields of colour with mottled, watery interiors that pool darker and break lighter.
+- Dry-brush streaks and tapered marks.
+- Sometimes a narrow halo of bare toasted clay around a shape.
+- Muted ceramic-oxide colours: cobalt, plum, copper red, rust, amber, moss, celadon, turquoise, cream and tenmoku brown.
+- Asked for on plain white, so the background keys out cleanly.
+
+The built-in painter follows the same rules. It picks a motif and colours from the words (swan, horse, hibiscus, star, lily, burst, fish, waves, mountains, moon, heart, leaf, spiral, cloud, or an abstract fallback; colour names such as "blue", "plum" and "copper"), then paints a seamless band that wraps the pot.
