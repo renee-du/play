@@ -530,7 +530,7 @@ plinth.position.y = -1.1; plinth.receiveShadow = true; plinth.castShadow = true;
 const cycMat = new THREE.MeshStandardMaterial({ color: 0x334455, roughness: 1 });
 const cyc = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 40, 64, 1, true, Math.PI * .5, Math.PI), cycMat);
 cyc.material.side = THREE.BackSide; cyc.position.set(0, 14, 0); photo.add(cyc);
-const cycFloor = new THREE.Mesh(new THREE.CircleGeometry(30, 64), cycMat); cycFloor.rotation.x = -Math.PI / 2; cycFloor.position.y = -2.2; cycFloor.receiveShadow = true; photo.add(cycFloor);
+const cycFloor = new THREE.Mesh(new THREE.CircleGeometry(18, 96), cycMat); cycFloor.rotation.x = -Math.PI / 2; cycFloor.position.y = -2.2; cycFloor.receiveShadow = true; photo.add(cycFloor);
 const sweepLight = new THREE.DirectionalLight(0xffffff, 0); sweepLight.position.set(5, 6, 5); photo.add(sweepLight);
 
 /* =============================================================================
@@ -1159,9 +1159,9 @@ const ENTER = {
   reveal() {
     kiln.visible = false; studio.visible = false; wheel.visible = false; photo.visible = true; beam.visible = false; dust.visible = false;
     potMat.emissive.setRGB(0, 0, 0); for (const l of kLights) l.intensity = 0; sfx.roar(0);
-    scene.environmentIntensity = 1; bloom.strength = .38; grade.uniforms.heat.value = 0; renderer.toneMappingExposure = 1;
+    scene.environmentIntensity = 1; bloom.strength = .18; grade.uniforms.heat.value = 0; renderer.toneMappingExposure = 1;
     key.intensity = 4.2; key.color.set(0xfff0dc); key.position.set(-7, 10, 8); key.target.position.set(0, .8, 0);
-    rim.intensity = 6; rim2.intensity = 3.5; hemi.intensity = .25; bounce.intensity = .2; sweepLight.intensity = 0;
+    rim.intensity = 4; rim2.intensity = 3; hemi.intensity = .25; bounce.intensity = .2; sweepLight.intensity = 0;
     bottomDisc.material.color.setRGB(...look.clay.firedC, THREE.SRGBColorSpace);
     texDirty = true; compose();
     // a backdrop that answers the pot's colour
@@ -1169,7 +1169,7 @@ const ENTER = {
     for (let j = 6; j < SH * .45; j += 2) for (let i = 0; i < SW; i += 3) { const o = (j * SW + i) * 4; r += colData[o]; g += colData[o + 1]; b += colData[o + 2]; n++; }
     const avg = new THREE.Color().setRGB(r / n / 255, g / n / 255, b / n / 255, THREE.SRGBColorSpace), hsl = {}; avg.getHSL(hsl);
     const bd = new THREE.Color().setHSL((hsl.h + .52) % 1, clamp(hsl.s * .5 + .16, .16, .42), hsl.l > .6 ? .12 : .16);
-    cycMat.color.copy(bd); scene.background.copy(bd).multiplyScalar(.5); scene.fog.color.copy(bd).multiplyScalar(.4); fogBase = .012;
+    cycMat.color.copy(bd); scene.background.copy(bd).multiplyScalar(.5); scene.fog.color.copy(bd).multiplyScalar(.4); fogBase = .02;
     S.vel = 0; spin = 0;
     frame(pot.H * .5 - .3, pot.H + 3.4, maxR() * 2 + 3.2, .14, 0, 1);
     Object.assign(rig.c, { ty: rig.ty, dist: rig.dist * .8, yaw: .5, pitch: .04 });
@@ -1438,18 +1438,18 @@ function glazeStep(dt) {
 }
 
 /* ---------- the kiln ---------- */
-const BB = [[0, [.2, .01, 0]], [.25, [.7, .06, .005]], [.48, [1, .22, .02]], [.72, [1, .45, .1]], [1, [1, .68, .3]]];
+const BB = [[0, [.2, .01, 0]], [.25, [.7, .06, .005]], [.48, [1, .22, .02]], [.72, [1, .36, .06]], [1, [1, .55, .16]]];
 const _bb = new THREE.Color();
 function blackbody(tc) {
   const t = clamp((tc - 500) / 900, 0, 1);
   for (let i = 1; i < BB.length; i++) if (t <= BB[i][0]) { const [a, ca] = BB[i - 1], [b, cb] = BB[i], k = (t - a) / (b - a); return _bb.setRGB(lerp(ca[0], cb[0], k), lerp(ca[1], cb[1], k), lerp(ca[2], cb[2], k)); }
-  return _bb.setRGB(1, .68, .3);
+  return _bb.setRGB(1, .55, .16);
 }
 const tempEl = $('#temp'), heatArc = $('#heatArc'), meltRing = $('#meltRing'), flameIcon = $('#flameIcon');
 function fireStep(dt) {
   if (!S.ready) return;
   const heating = input.down && !S.cooling;
-  if (heating) { S.interacted = true; S.temp += (230 + S.temp * .3) * dt * (1 - S.temp / 1460); }
+  if (heating) { S.interacted = true; S.temp += (230 + S.temp * .3) * dt * Math.max(.04, 1 - S.temp / 1390); }
   else if (S.cooling) S.temp -= (S.temp * .42 + 30) * dt;
   else S.temp = Math.max(20, S.temp - 70 * dt);
   S.maxT = Math.max(S.maxT, S.temp); kilnMax = S.maxT;
@@ -1478,7 +1478,7 @@ function fireStep(dt) {
   for (const l of kLights) l.color.copy(blackbody(T + 200));
   embers.material.uniforms.heat.value = smooth(650, 1200, T);
   grade.uniforms.heat.value = smooth(450, 1250, T) * .8;
-  renderer.toneMappingExposure = 1.05 - glow * .3;
+  renderer.toneMappingExposure = 1.05 - glow * .5;
   bloom.strength = .3 + glow * .35;
   sfx.roar(smooth(80, 1300, T));
   heatArc.style.strokeDashoffset = 1 - clamp(T / 1400, 0, 1);
