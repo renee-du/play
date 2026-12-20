@@ -235,7 +235,7 @@ const sfx = (() => {
   const smp = {};
   function loadSamples() {
     for (const [name, n] of Object.entries(SAMPLES)) {
-      const files = n < 0 ? [name + '.flac'] : n === 1 ? [name + '.mp3'] : Array.from({ length: n }, (_, i) => `${name}_${i + 1}.mp3`);
+      const files = n < 0 ? [name + '.wav'] : n === 1 ? [name + '.mp3'] : Array.from({ length: n }, (_, i) => `${name}_${i + 1}.mp3`);
       smp[name] = [];
       for (const f of files) fetch('sfx/' + f).then(r => r.ok ? r.arrayBuffer() : Promise.reject(f)).then(b => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej))).then(buf => { smp[name].push(buf); if (n < 0) startBed(name); }).catch(() => { });
     }
