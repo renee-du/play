@@ -62,6 +62,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 
 #revealUI{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);transform:translateX(-50%);z-index:4;display:flex;gap:12px;padding:6px;border-radius:40px;background:rgba(40,31,25,.6)}
 #revealUI .round{width:50px;height:50px}
+#board.on{background:var(--paper);color:var(--ink)}
 #revealUI .round svg{width:22px;height:22px}
 
 #veil{position:fixed;inset:0;z-index:6;background:#1c1612;pointer-events:none;opacity:1;transition:opacity 1.6s ease}
@@ -88,7 +89,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 </div>
 
 <div id="revealUI" class="fade hide pill">
-  <button class="round" id="again" aria-label="Make another pot" title="Make another"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="round" id="board" aria-label="Add to the leaderboard" title="Add to the leaderboard"><svg viewBox="0 0 24 24"><path d="M8 4.5h8v4.5a4 4 0 0 1-8 0z"/><path d="M8 6H5.5a2.5 2.5 0 0 0 2.6 3.4M16 6h2.5a2.5 2.5 0 0 1-2.6 3.4"/><path d="M12 13v3.5M9 19.5h6M10 16.5h4v3h-4z"/></svg></button>
   <button class="round" id="photo" aria-label="Save a photo" title="Save a photo"><svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
 </div>
 
