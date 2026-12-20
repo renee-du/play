@@ -27,7 +27,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 #steps i.now{color:var(--paper);transform:scale(1.2)}
 
 .corner{position:fixed;z-index:4;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);display:flex;gap:6px}
-.corner button,.round{width:40px;height:40px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;color:var(--soft);transition:color .3s,transform .3s;padding:0}
+.corner button,.round{width:40px;height:40px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;color:var(--soft);transition:color .3s,transform .3s;padding:0;background:rgba(40,31,25,.5);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 22px -12px rgba(0,0,0,.6)}
+.pill .round{background:rgba(255,248,238,.08);box-shadow:none}
+#revealUI .round{color:var(--paper)}
 .corner button:hover,.round:hover{color:var(--paper)}
 .corner svg,.round svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #sound[aria-pressed="false"] .on,#sound[aria-pressed="true"] .off{display:none}
@@ -36,9 +38,6 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 #next.hide{transform:scale(.5)}
 #next:hover{transform:scale(1.06)}
 #next svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-#next .flame{display:none}
-#next.fire .flame{display:block}#next.fire .check{display:none}
-#next.fire{background:#eaa673}
 
 #ghost{position:fixed;z-index:3;left:0;top:0;width:52px;height:52px;margin:-26px 0 0 -26px;pointer-events:none;opacity:0;will-change:transform,opacity}
 #ghost::before{content:'';position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,rgba(255,250,240,.72) 0 24%,rgba(255,250,240,.18) 40%,rgba(255,250,240,0) 70%)}
@@ -46,17 +45,12 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 
 #glazeUI{position:fixed;inset:0;z-index:3;pointer-events:none}
 .bottom{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 20px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;width:min(560px,94vw)}
-.jars{display:flex;gap:clamp(6px,1.8vw,14px);pointer-events:auto;padding:9px 14px;border-radius:40px}
-.jar{width:clamp(28px,7.4vw,40px);height:clamp(28px,7.4vw,40px);border-radius:50%;border:0;padding:0;cursor:pointer;transition:transform .4s cubic-bezier(.2,1.8,.4,1),box-shadow .3s;box-shadow:inset 0 -3px 6px rgba(0,0,0,.22),0 4px 8px -4px rgba(0,0,0,.6)}
-.jar:hover{transform:translateY(-3px)}
-.jar.on{transform:translateY(-6px) scale(1.12);box-shadow:inset 0 -3px 6px rgba(0,0,0,.22),0 0 0 2.5px var(--paper)}
-#design{display:flex;align-items:center;gap:4px;pointer-events:auto;padding:5px 5px 5px 18px;border-radius:30px;width:min(380px,86vw);box-sizing:border-box;margin:0}
-#design input{flex:1;min-width:0;border:0;background:transparent;font-size:16px;color:var(--paper);outline:none;padding:6px 0}
-#design input::placeholder{color:var(--dim);font-style:italic}
-#design button{width:38px;height:38px;border-radius:50%;border:0;background:var(--paper);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0;flex:none}
-#design button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-#design button .spin{display:none;animation:rot 1s linear infinite}
-#design.busy button .go{display:none}#design.busy button .spin{display:block}
+.jars{display:flex;gap:clamp(5px,1.4vw,9px);pointer-events:auto;padding:8px 12px 10px;border-radius:14px;background:rgba(36,28,22,.32);box-shadow:none}
+.jar{position:relative;width:clamp(20px,5.2vw,26px);height:clamp(28px,7.2vw,36px);border-radius:3px 3px 5px 5px;border:0;padding:0;cursor:pointer;transition:transform .35s cubic-bezier(.3,.7,.3,1),filter .3s;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.25);filter:saturate(.92)}
+.jar::after{content:'';position:absolute;left:25%;right:25%;bottom:-6px;height:1px;background:var(--paper);opacity:0;transition:opacity .3s}
+.jar:hover{transform:translateY(-2px)}
+.jar.on{transform:translateY(-3px);filter:none}
+.jar.on::after{opacity:.85}
 @keyframes rot{to{transform:rotate(360deg)}}
 .tools{position:absolute;left:calc(env(safe-area-inset-left,0px) + 18px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px;pointer-events:auto;padding:8px;border-radius:40px}
 .tool{width:50px;height:50px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center;cursor:pointer;color:var(--soft);transition:color .3s,background .3s;padding:0}
@@ -65,7 +59,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 .tool.on{color:var(--ink);background:var(--paper)}
 @media (max-width:560px){#steps{top:calc(env(safe-area-inset-top,0px) + 60px)}#steps i{width:18px;height:18px}.tools{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);transform:none;flex-direction:row;left:50%;translate:-50% 0}.tool{width:44px;height:44px}#next{bottom:calc(env(safe-area-inset-bottom,0px) + 214px);right:16px;width:56px;height:56px}}
 
-#revealUI{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);transform:translateX(-50%);z-index:4;display:flex;gap:12px;padding:6px;border-radius:40px}
+#revealUI{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);transform:translateX(-50%);z-index:4;display:flex;gap:12px;padding:6px;border-radius:40px;background:rgba(40,31,25,.6)}
 #revealUI .round{width:50px;height:50px}
 #revealUI .round svg{width:22px;height:22px}
 
@@ -83,15 +77,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
   <button id="sound" class="pill" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
 </div>
 
-<button id="next" class="hide" aria-label="Next"><svg class="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><svg class="flame" viewBox="0 0 24 24"><path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.6-5.4 3.6-8.3.4 1.6 1.4 2.7 2.4 3.2C11.9 6.6 13.4 4.2 15 3c-.3 2.6.6 4.4 2 6.4 1 1.4 1.5 3 1.5 4.9C18.5 18.2 15.9 21 12 21z"/></svg></button>
+<button id="next" class="hide" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M5 12h13.5"/><path d="M13 6.5l5.5 5.5-5.5 5.5"/></svg></button>
 
 <div id="glazeUI" class="fade hide">
   <div class="tools pill" id="tools"></div>
   <div class="bottom">
-    <form id="design" class="pill" autocomplete="off">
-      <input id="designText" maxlength="120" placeholder="paint something… a swan" aria-label="Describe a design to paint on the pot" enterkeyhint="go">
-      <button type="submit" aria-label="Paint it"><svg class="go" viewBox="0 0 24 24"><path d="M19.5 3.5l1.2 1.2-7.4 8.2-2-2z"/><path d="M10.9 11.3c-2.6-.6-5 1-5 4 0 1.9-1.4 3.4-2 4 3 .6 6.6 0 8-2 1.2-1.7 1-3.8-1-6z"/></svg><svg class="spin" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8"/></svg></button>
-    </form>
     <div class="jars pill" id="jars"></div>
   </div>
 </div>
