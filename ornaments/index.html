@@ -6,7 +6,7 @@
 <title>Ornaments</title>
 <meta name="description" content="Glass Christmas ornaments to break with a hammer, fuse into a sunlit stained-glass window, and share in a gallery of everyone's windows.">
 <style>
-:root{--paper:#ffffff;--icon:#b3ada6;--icon-hi:#3a3633;--wash:rgba(255,255,255,.72);--focus:#22409b;color-scheme:light}
+:root{--paper:#e9e8e5;--icon:#b3ada6;--icon-hi:#3a3633;--wash:rgba(255,255,255,.72);--focus:#22409b;color-scheme:light}
 html,body{margin:0;height:100%;background:var(--paper);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;outline:none}
 .tools{position:fixed;z-index:2;top:calc(env(safe-area-inset-top,0px) + 14px);right:calc(env(safe-area-inset-right,0px) + 14px);display:flex;gap:2px}
@@ -130,7 +130,7 @@ renderer.domElement.setAttribute('role', 'img');
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xffffff);
+scene.background = new THREE.Color(0xe9e8e5);   // a pale grey room, so clear and white glass has something to stand against
 const pmrem = new THREE.PMREMGenerator(renderer);
 // a photo studio: a white sweep, big softboxes and black cards, so glaze and glass have something real to reflect
 function studioEnv() {
@@ -1097,7 +1097,7 @@ function triArea(part, tris) { let a = 0; for (let i = 0; i < tris.length; i += 
   const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2]; a += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; } return a; }
 function centroidOf(part, tris) { let x = 0, y = 0, z = 0, n = 0; for (let i = 0; i < tris.length; i += 2) { const p = mid(part, tris[i], tris[i + 1]).p; x += p[0]; y += p[1]; z += p[2]; n++; } return [x / n, y / n, z / n]; }
 // the first blow breaks an object into a handful of large pieces; every blow after makes them smaller
-const FIRST_BLOW = { glass: [14, .05, .5], flat: [11, .065, .55], orn: [17, .035, .42] };
+const FIRST_BLOW = { glass: [14, .05, .5], flat: [11, .065, .55], orn: [6, .07, .62] };   // the first blow cracks an ornament into a few big curved pieces
 function smash(o, hitWorld, power = 0) {
   o.broken = true; root.remove(o.group);
   const inv = new THREE.Matrix4().copy(o.group.matrixWorld).invert();
@@ -1326,7 +1326,7 @@ function frame(now) {
 // every broken piece, laid flat at its true size, arranged as a rose of colour, fused into one panel that rises into the light
 const WIN = { mode: null, t: 0, spin: 0, spinV: 0, fade: 1, fadeT: 1, P: null };
 const camGoal = new THREE.Vector3(); let camFollow = false;
-const WHITE = new THREE.Color(0xffffff), DUSK = new THREE.Color(0xc4bfb7);
+const WHITE = new THREE.Color(0xe9e8e5), DUSK = new THREE.Color(0xc4bfb7);
 const winBtn = document.getElementById('window'); let winBtnShown = false;
 const shareBtn = document.getElementById('share'), galBtn = document.getElementById('gallery'); let shareShown = false;
 function updateWinBtn() { const show = !WIN.mode && !reform && shards.length > 0; if (show !== winBtnShown) { winBtnShown = show; winBtn.classList.toggle('hide', !show); }
