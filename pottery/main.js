@@ -1,8 +1,9 @@
 /* =============================================================================
    CLAY — a pottery wheel in a small, warm studio.
-   Throw a pot from a lump on the wheel, bisque fire it in the kiln, glaze it
-   (dip, brush, blow glaze bubbles, or type a few words to have a design
-   painted on it), then it goes into a raku fire and comes out finished.
+   Throw a pot from a lump on the wheel, let it dry hard right there, glaze
+   it (dip, brush, blow glaze bubbles, or type a few words to have a design
+   painted on it), then flames engulf it where it sits and it comes out
+   finished. The scene never changes: everything happens on the wheel.
 
    The pot is a surface of revolution rebuilt every frame from a radius
    profile, with a hand-made wobble and an uneven rim. Glaze is a fluid
@@ -160,7 +161,7 @@ function canvasTex(w, h, draw, srgb = true) {
 
 /* =============================================================================
    AUDIO — everything is synthesised: motor hum, wet clay, water, glaze,
-   kiln roar, cooling pings and a quiet generative pad.
+   fire roar, cooling pings and a quiet generative pad.
    ========================================================================== */
 const sfx = (() => {
   let ctx = null, master, wet, dry, comp, on = true;
@@ -192,17 +193,70 @@ const sfx = (() => {
       const nz = ctx.createBufferSource(); nz.buffer = brownBuf; nz.loop = true; const ng = ctx.createGain(); ng.gain.value = .18;
       o1.connect(f); o2.connect(f); nz.connect(ng); ng.connect(f); f.connect(g); g.connect(dry); o1.start(); o2.start(); nz.start();
       loops.hum = { g, o1, o2, f }; }
-    // wet clay squelch
-    loops.squelch = noiseLoop('bandpass', 700, 1.3, wet, .25);
+    // wet clay squelch: brown noise through a resonant band that wobbles,
+    // like hands slipping over slurry
+    { const src = ctx.createBufferSource(); src.buffer = brownBuf; src.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 500; f.Q.value = 3.2;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 6; const lg = ctx.createGain(); lg.gain.value = 180; lfo.connect(lg); lg.connect(f.frequency);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500;
+      const g = ctx.createGain(); g.gain.value = 0;
+      src.connect(f); f.connect(lp); lp.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .16; g.connect(s); s.connect(wet);
+      src.start(); lfo.start(); loops.squelch = { g, f, lfo }; }
+    // brush bristles: bright noise with a fast flutter
+    { const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3000; f.Q.value = .8;
+      const am = ctx.createGain(); am.gain.value = .55;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 16; const lg = ctx.createGain(); lg.gain.value = .45; lfo.connect(lg); lg.connect(am.gain);
+      const g = ctx.createGain(); g.gain.value = 0;
+      src.connect(hp); hp.connect(f); f.connect(am); am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .12; g.connect(s); s.connect(wet);
+      src.start(); lfo.start(); loops.brush = { g, f, lfo }; }
     // glaze pour
     loops.pour = noiseLoop('bandpass', 1100, 3, wet, .3);
-    // kiln roar
+    // fire roar
     { const src = ctx.createBufferSource(); src.buffer = brownBuf; src.loop = true;
       const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300;
       const g = ctx.createGain(); g.gain.value = 0; src.connect(f); f.connect(g); g.connect(dry); src.start();
-      loops.roar = { g, f }; }
+      // flame licks: a mid band that breathes at two unrelated rates
+      const s2 = ctx.createBufferSource(); s2.buffer = noiseBuf; s2.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 420; bp.Q.value = .9;
+      const am = ctx.createGain(); am.gain.value = .5;
+      for (const [hz, d] of [[3.1, .3], [.73, .2]]) { const o = ctx.createOscillator(); o.frequency.value = hz; const og = ctx.createGain(); og.gain.value = d; o.connect(og); og.connect(am.gain); o.start(); }
+      const g2 = ctx.createGain(); g2.gain.value = 0;
+      s2.connect(bp); bp.connect(am); am.connect(g2); g2.connect(dry); const sw = ctx.createGain(); sw.gain.value = .3; g2.connect(sw); sw.connect(wet); s2.start();
+      loops.roar = { g, f, g2, bp }; }
     pad();
+    loadSamples();
   }
+  /* recorded-sounding takes rendered with earshot (sfx/); the synth versions
+     above stay as the bed and as the fallback if a file can't load */
+  const SAMPLES = { mud: 3, smack: 2, dip: 2, plunge: 1, rise: 2, drop: 3, pop: 4, swish: 3, ignite: 1, wind: 1, fire: -1, crackle: -1 };
+  const smp = {};
+  function loadSamples() {
+    for (const [name, n] of Object.entries(SAMPLES)) {
+      const files = n < 0 ? [name + '.flac'] : n === 1 ? [name + '.mp3'] : Array.from({ length: n }, (_, i) => `${name}_${i + 1}.mp3`);
+      smp[name] = [];
+      for (const f of files) fetch('sfx/' + f).then(r => r.ok ? r.arrayBuffer() : Promise.reject(f)).then(b => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej))).then(buf => { smp[name].push(buf); if (n < 0) startBed(name); }).catch(() => { });
+    }
+  }
+  const has = name => smp[name] && smp[name].length > 0;
+  function play(name, { gain = .5, rate = 1, when = 0, send = .25, pan = 0 } = {}) {
+    if (!ctx || !has(name)) return null;
+    const t0 = ctx.currentTime + when, list = smp[name];
+    const src = ctx.createBufferSource(); src.buffer = list[Math.floor(Math.random() * list.length)]; src.playbackRate.value = rate;
+    const g = ctx.createGain(); g.gain.value = gain; src.connect(g);
+    let out = g; if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); out = p; }
+    out.connect(dry); const s = ctx.createGain(); s.gain.value = send; out.connect(s); s.connect(wet);
+    src.start(t0); return { src, g };
+  }
+  const beds = {};
+  function startBed(name) {
+    if (beds[name]) return;
+    const src = ctx.createBufferSource(); src.buffer = smp[name][0]; src.loop = true;
+    const g = ctx.createGain(); g.gain.value = 0; src.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .25; g.connect(s); s.connect(wet);
+    src.start(0, Math.random() * src.buffer.duration); beds[name] = { g };
+  }
+  let lastSwish = 0;
   function noiseLoop(type, freq, q, out, send) {
     const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -223,12 +277,26 @@ const sfx = (() => {
   }
   function burst({ type = 'bandpass', freq = 1000, q = 1, a = .005, d = .2, vol = .2, send = .2, when = 0, sweep = 0 } = {}) {
     if (!ctx) return; const t0 = ctx.currentTime + when;
-    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.playbackRate.value = .8 + Math.random() * .4;
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = .8 + Math.random() * .4;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t0); f.Q.value = q;
     if (sweep) f.frequency.exponentialRampToValueAtTime(freq * sweep, t0 + a + d);
     const g = ctx.createGain(); env(g, a, vol, d, t0);
     src.connect(f); f.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = send; g.connect(s); s.connect(wet);
     src.start(t0, Math.random() * 2); src.stop(t0 + a + d + .05);
+  }
+  // a single small air bubble: a sine that rises quickly as it closes
+  const bubble = (f, vol, when = 0) => tone(f, { a: .002, d: .03 + Math.random() * .04, vol, glide: 1.6 + Math.random() * .5, send: .35, when });
+  // a wet slap of fingers on slurry
+  function smack(v = 1) {
+    const f0 = 220 + Math.random() * 380;
+    burst({ type: 'bandpass', freq: f0, q: 4, a: .003, d: .04 + Math.random() * .06, vol: .14 * v, sweep: .45, send: .15 });
+    tone(f0 * .55, { a: .002, d: .05, vol: .06 * v, glide: .6, send: .1 });
+    if (Math.random() < .25) burst({ type: 'bandpass', freq: 500 + Math.random() * 300, q: 9, a: .01, d: .07, vol: .05 * v, sweep: 1.9, send: .2, when: .03 });
+  }
+  function crackle(a) {
+    const n = 1 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) burst({ type: 'bandpass', freq: 1500 + Math.random() * 4000, q: 1.4, a: .0005, d: .004 + Math.random() * .012, vol: (.04 + Math.random() * .09) * a, send: .2, when: i * (.01 + Math.random() * .05) });
+    if (Math.random() < .15) { tone(180 + Math.random() * 220, { a: .002, d: .04, vol: .07 * a, glide: .5, send: .3 }); burst({ type: 'lowpass', freq: 700, d: .06, vol: .08 * a, send: .3 }); }
   }
   const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
   const midi = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -260,23 +328,64 @@ const sfx = (() => {
     init, get ctx() { return ctx; },
     toggle() { on = !on; if (master) set(master.gain, on ? .9 : 0, .2); return on; },
     hum(speed) { if (!ctx) return; const s = clamp(speed / 7.5, 0, 1.4); set(loops.hum.g.gain, s * .07, .2); set(loops.hum.o1.frequency, 34 + s * 20, .3); set(loops.hum.o2.frequency, 68 + s * 40, .3); set(loops.hum.f.frequency, 120 + s * 120, .3); },
-    squelch(a, b = 700) { if (!ctx) return; set(loops.squelch.g.gain, clamp(a, 0, 1) * .22, .05); set(loops.squelch.f.frequency, b, .1); },
+    squelch(a, b = 700) {
+      if (!ctx) return; a = clamp(a, 0, 1); const rec = has('mud');
+      set(loops.squelch.g.gain, a * (rec ? .45 : .8), .05); set(loops.squelch.f.frequency, b * .75, .1); set(loops.squelch.lfo.frequency, 4 + a * 6, .2);
+      if (a > .15 && Math.random() < a * .09) {
+        if (!rec) smack(.5 + a * .6);
+        else if (Math.random() < .7) play('mud', { gain: .1 + a * .18, rate: .85 + Math.random() * .35, send: .15, pan: (Math.random() - .5) * .4 });
+        else play('smack', { gain: .08 + a * .12, rate: .7 + Math.random() * .3, send: .15 });
+      }
+    },
     pour(a) { if (!ctx) return; set(loops.pour.g.gain, a * .16, .06); set(loops.pour.f.frequency, 800 + Math.random() * 900, .05); },
-    roar(a) { if (!ctx) return; set(loops.roar.g.gain, a * .5, .3); set(loops.roar.f.frequency, 150 + a * 700, .3); if (Math.random() < a * .25) burst({ type: 'highpass', freq: 3000 + Math.random() * 4000, d: .01 + Math.random() * .02, vol: .05 * a, send: .1 }); },
+    roar(a) {
+      if (!ctx) return; const rec = !!beds.fire;
+      set(loops.roar.g.gain, a * (rec ? .22 : .45), .3); set(loops.roar.f.frequency, 150 + a * 650, .3); set(loops.roar.g2.gain, a * (rec ? .05 : .14), .3); set(loops.roar.bp.frequency, 300 + a * 500, .4);
+      if (beds.fire) set(beds.fire.g.gain, a * 2.2, .3);
+      if (beds.crackle) set(beds.crackle.g.gain, a * 1.8, .3);
+      if (Math.random() < a * (beds.crackle ? .08 : .3)) crackle(a);
+    },
+    ignite() { play('ignite', { gain: .7, rate: .8, send: .5 }); tone(46, { a: .03, d: 1.3, vol: .4, glide: .6, send: .4 }); burst({ type: 'lowpass', freq: 180, a: .22, d: 1.3, vol: .4, sweep: 6, send: .6 }); burst({ type: 'bandpass', freq: 600, q: .6, a: .35, d: .9, vol: .12, sweep: 3, send: .7, when: .1 }); },
+    dryWind() { const w = play('wind', { gain: 0, send: .5 }); if (w) { const t = ctx.currentTime; w.g.gain.setValueAtTime(0, t); w.g.gain.linearRampToValueAtTime(.55, t + 2); w.g.gain.linearRampToValueAtTime(0, t + 5.9); } burst({ type: 'bandpass', freq: 350, q: .5, a: 1.6, d: 3.4, vol: .13, sweep: 2.6, send: .9 }); burst({ type: 'bandpass', freq: 1800, q: .7, a: 2, d: 2.6, vol: .03, sweep: .6, send: 1, when: .4 }); },
+    tick() { burst({ type: 'highpass', freq: 4200, a: .0005, d: .006, vol: .035, send: .5 }); tone(2400 + Math.random() * 1600, { a: .001, d: .025, vol: .012, send: .6 }); },
     plip(p = 1) { tone(900 * p * (1 + Math.random() * .3), { a: .002, d: .09, vol: .07, glide: 2.2, send: .6 }); },
     drop(p = 1) { tone(420 * p, { a: .002, d: .07, vol: .06, glide: .5, send: .5 }); burst({ freq: 2200, q: 2, d: .05, vol: .04, send: .4 }); },
     thud() { tone(70, { a: .004, d: .5, vol: .55, glide: .55, send: .2 }); burst({ type: 'lowpass', freq: 500, d: .25, vol: .35, send: .25 }); burst({ freq: 1500, q: .8, a: .01, d: .3, vol: .12, send: .5, when: .02 }); },
     tok() { tone(520, { a: .001, d: .06, vol: .12, glide: .7, send: .3 }); burst({ freq: 3000, q: 3, d: .02, vol: .05 }); },
     zip() { burst({ freq: 900, q: 6, a: .02, d: .35, vol: .25, sweep: 4, send: .3 }); tone(1400, { type: 'sawtooth', a: .02, d: .3, vol: .02, glide: 1.6, send: .2 }); },
-    shloop() { burst({ type: 'lowpass', freq: 400, a: .05, d: .5, vol: .3, sweep: 3, send: .5 }); tone(160, { a: .03, d: .4, vol: .12, glide: 2.2, send: .6 }); },
+    shloop() {
+      if (has('dip')) {
+        play('dip', { gain: .5, rate: .75 + Math.random() * .15, send: .35 });
+        play('plunge', { gain: .35, rate: .7, send: .3, when: .02 });
+        play('rise', { gain: .35, rate: .8, send: .4, when: .35 });
+        for (let i = 0; i < 4; i++) play('drop', { gain: .32 - i * .05, rate: .9 + Math.random() * .4, send: .6, when: 1 + i * (.2 + i * .1) + Math.random() * .08 });
+        tone(82, { a: .02, d: .38, vol: .1, glide: 2.4, send: .4 });
+        return;
+      }
+      // the pot goes into the bucket: a low gloop, a glug of bubbles, then drips
+      burst({ type: 'lowpass', freq: 280, a: .06, d: .6, vol: .34, sweep: 2.6, send: .5 });
+      tone(82, { a: .02, d: .38, vol: .2, glide: 2.4, send: .4 });
+      for (let i = 0; i < 8; i++) bubble(240 + Math.random() * 520, .045 + Math.random() * .03, .05 + i * .065 + Math.random() * .05);
+      for (let i = 0; i < 5; i++) tone(700 + Math.random() * 500, { a: .002, d: .08, vol: .05 - i * .006, glide: 2, send: .7, when: .95 + i * (.16 + i * .09) + Math.random() * .08 });
+    },
     splat() { burst({ freq: 1600 + Math.random() * 1200, q: 1.5, d: .06, vol: .08, send: .3 }); },
     ping() { const f = 2400 + Math.random() * 3800; tone(f, { a: .001, d: .6 + Math.random() * .8, vol: .028, send: 1 }); tone(f * 1.51, { a: .001, d: .3, vol: .01, send: 1 }); },
     chime(up = 0) { const base = 62 + up; [0, 4, 7, 12].forEach((s, i) => bell(base + s, .07, i * .09)); },
     swell() { [50, 57, 62, 66, 69, 74, 78].forEach((m, i) => bell(m, .06, i * .13)); },
     whoosh() { burst({ type: 'bandpass', freq: 300, q: .7, a: .4, d: .9, vol: .25, sweep: 5, send: .7 }); },
-    brush(a) { if (!ctx) return; set(loops.pour.g.gain, a * .07, .15); set(loops.pour.f.frequency, 2400, .1); },
-    pop() { tone(700 + Math.random() * 500, { a: .001, d: .05, vol: .08, glide: 1.8, send: .4 }); burst({ type: 'highpass', freq: 3500, d: .03, vol: .05, send: .3 }); },
-    blow() { burst({ type: 'lowpass', freq: 900, a: .03, d: .18, vol: .05, send: .2 }); },
+    brush(a) {
+      if (!ctx) return; a = clamp(a, 0, 1);
+      if (a > .35 && ctx.currentTime - lastSwish > .28 + Math.random() * .2) { lastSwish = ctx.currentTime; play('swish', { gain: .12 + a * .15, rate: 1.2 + Math.random() * .4, send: .15, pan: (Math.random() - .5) * .3 }); }
+      set(loops.brush.g.gain, a * (has('swish') ? .07 : .13), .08); set(loops.brush.f.frequency, 2200 + a * 1800, .1); set(loops.brush.lfo.frequency, 10 + a * 16, .1); },
+    pop(size = 1) {
+      // a bright click as the film breaks, a tiny rising pip, a soft wet tap of glaze
+      const p = 1 / clamp(size, .5, 2) * (.85 + Math.random() * .3);
+      if (has('pop')) { play('pop', { gain: .4, rate: p, send: .35, pan: (Math.random() - .5) * .5 }); burst({ type: 'lowpass', freq: 900, a: .002, d: .05, vol: .04, send: .2, when: .008 }); return; }
+      burst({ type: 'highpass', freq: 2500, a: .0005, d: .01, vol: .12, send: .25 });
+      tone(1150 * p, { a: .001, d: .03, vol: .09, glide: 2.1, send: .45 });
+      burst({ type: 'lowpass', freq: 900, a: .002, d: .05, vol: .05, send: .2, when: .008 });
+    },
+    blow() { burst({ type: 'bandpass', freq: 700, q: .6, a: .04, d: .22, vol: .04, send: .15 }); bubble(200 + Math.random() * 140, .025, .03); },
     door() { burst({ type: 'lowpass', freq: 220, a: .02, d: .7, vol: .4, send: .4 }); tone(55, { a: .01, d: .8, vol: .3, glide: .7 }); },
   };
 })();
@@ -506,47 +615,7 @@ const pedal = new THREE.Group();
 const spinner = new THREE.Group(); scene.add(spinner);     // turns with the wheel; the pot lives in it
 const wob = new THREE.Group(); spinner.add(wob);
 
-/* the table the finished pot ends up on */
-const table = new THREE.Group(); table.visible = false; studio.add(table);
-{
-  const oak = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xc9b9a4, roughness: .6 });
-  const top = new THREE.Mesh(new RoundedBoxGeometry(11, .4, 6, 3, .06), oak); top.position.y = -.2; top.receiveShadow = true; top.castShadow = true; table.add(top);
-  for (const [x, z] of [[-5, -2.5], [5, -2.5], [-5, 2.5], [5, 2.5]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.35, 1.9, .35), oak); l.position.set(x, -1.35, z); l.castShadow = true; table.add(l); }
-}
-
-/* =============================================================================
-   KILN (bisque) — firebrick, elements, a shelf
-   ========================================================================== */
-const kiln = new THREE.Group(); kiln.visible = false; scene.add(kiln);
-const brickTex = canvasTex(512, 512, (g, w, h) => {
-  const r = mulberry(21); g.fillStyle = '#5a4637'; g.fillRect(0, 0, w, h);
-  const bh = 42, bw = 128;
-  for (let row = 0; row * bh < h; row++) for (let col = -1; col * bw < w; col++) {
-    const x = col * bw + (row % 2) * bw / 2 + 3, y = row * bh + 3, l = 170 + r() * 45;
-    g.fillStyle = `rgb(${l},${l * .88},${l * .72})`; g.fillRect(x, y, bw - 6, bh - 6);
-    const gr = g.createRadialGradient(x + r() * bw, y + r() * bh, 0, x + bw / 2, y + bh / 2, bw * .8); gr.addColorStop(0, `rgba(40,25,15,${r() * .4})`); gr.addColorStop(1, 'rgba(40,25,15,0)'); g.fillStyle = gr; g.fillRect(x, y, bw - 6, bh - 6);
-    for (let k = 0; k < 30; k++) { g.fillStyle = `rgba(90,60,40,${r() * .3})`; g.fillRect(x + r() * (bw - 8), y + r() * (bh - 8), 1.5, 1.5); }
-  }
-});
-brickTex.wrapS = brickTex.wrapT = THREE.RepeatWrapping; brickTex.repeat.set(7, 3);
-const brickMat = new THREE.MeshStandardMaterial({ map: brickTex, emissiveMap: brickTex, emissive: 0x000000, roughness: .95, side: THREE.BackSide });
-const chamber = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 9, 64, 1, true), brickMat); chamber.position.y = 2.6; kiln.add(chamber);
-const kfloor = new THREE.Mesh(new THREE.CircleGeometry(5, 64), new THREE.MeshStandardMaterial({ map: brickTex, emissiveMap: brickTex, emissive: 0, roughness: .95 }));
-kfloor.rotation.x = -Math.PI / 2; kfloor.position.y = -1.6; kiln.add(kfloor);
-const coilMat = new THREE.MeshStandardMaterial({ color: 0x6a625a, emissive: 0x000000, roughness: .6, metalness: .5 });
-for (const cy of [-.6, 1.4, 3.4, 5.4]) {
-  const pts = []; const turns = 150;
-  for (let i = 0; i <= 1800; i++) { const t = i / 1800, a = Math.PI - .55 + t * (Math.PI + 1.1), c = t * turns * TAU; const R = 4.78 + Math.cos(c) * .08; pts.push(new THREE.Vector3(Math.cos(a) * R, cy + Math.sin(c) * .08, Math.sin(a) * R)); }
-  kiln.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false), 1800, .02, 5, false), coilMat));
-}
-const kshelf = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, .2, 48), new THREE.MeshStandardMaterial({ color: 0xbfae94, roughness: .9, emissive: 0, map: plasterTex }));
-kshelf.position.y = -.1; kshelf.receiveShadow = true; kiln.add(kshelf);
-for (const [x, z] of [[-2.2, -1.6], [2.2, -1.6], [0, 2.6]]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.18, .18, 1.4, 12), kshelf.material); p.position.set(x, -.9, z); kiln.add(p); }
-const kLights = [new THREE.PointLight(0xff7a30, 0, 0, 0), new THREE.PointLight(0xff5a20, 0, 0, 0)];
-kLights[0].position.set(3, 3.5, 2.5); kLights[1].position.set(-3.2, 1, -1);
-kLights.forEach(l => kiln.add(l));
-
-/* embers, shared by the kiln and the fire */
+/* embers rising from the fire */
 const EMB = 320;
 const embers = (() => {
   const g = new THREE.BufferGeometry(), p = new Float32Array(EMB * 3), s = new Float32Array(EMB);
@@ -566,26 +635,11 @@ const embers = (() => {
 })();
 
 /* =============================================================================
-   THE FIRE — the glaze firing: the hot pot goes into a pit and is
-   engulfed in flames, then smoke, then it comes out finished.
+   THE FIRE — the glaze firing happens right where the pot sits: flames come
+   up round it on the wheel, then smoke, and it comes out finished.
    ========================================================================== */
-const pit = new THREE.Group(); pit.visible = false; scene.add(pit);
-const gravelTex = canvasTex(512, 512, (g, w, h) => {
-  g.fillStyle = '#2a2420'; g.fillRect(0, 0, w, h); const r = mulberry(41);
-  for (let i = 0; i < 5000; i++) { const l = 30 + r() * 70; g.fillStyle = `rgb(${l},${l * .9},${l * .8})`; g.beginPath(); g.ellipse(r() * w, r() * h, 1 + r() * 4, 1 + r() * 3, r() * 3, 0, TAU); g.fill(); }
-  for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(10,8,6,${r() * .6})`; g.beginPath(); g.arc(r() * w, r() * h, 2 + r() * 10, 0, TAU); g.fill(); }
-});
-gravelTex.wrapS = gravelTex.wrapT = THREE.RepeatWrapping; gravelTex.repeat.set(4, 4);
-const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: gravelTex, roughness: .95 }));
-ground.receiveShadow = true; pit.add(ground);
-{
-  const bm = new THREE.MeshStandardMaterial({ map: brickTex, roughness: .9, color: 0x9a8070 });
-  for (let i = 0; i < 22; i++) { const a = i / 22 * TAU + rr(-.05, .05), b = new THREE.Mesh(new THREE.BoxGeometry(1.1, .5, .55), bm), rad = 3.6 + rr(-.15, .15); b.position.set(Math.cos(a) * rad, .25 + (i % 3 === 0 ? .5 : 0), Math.sin(a) * rad); b.rotation.y = -a + Math.PI / 2 + rr(-.15, .15); b.castShadow = b.receiveShadow = true; pit.add(b); }
-  // sawdust and paper heaped round the foot
-  const heap = new THREE.Mesh(new THREE.CircleGeometry(2.4, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 1 }));
-  heap.position.y = .01; pit.add(heap);
-}
-const fireLight = new THREE.PointLight(0xff8030, 0, 14, 1.4); fireLight.position.set(0, 1.4, 1.2); pit.add(fireLight);
+const pit = new THREE.Group(); scene.add(pit);
+const fireLight = new THREE.PointLight(0xff8030, 0, 14, 1.4); fireLight.position.set(.4, .8, 2.6); pit.add(fireLight);
 const fireLight2 = new THREE.PointLight(0xff5a10, 0, 12, 1.4); fireLight2.position.set(-1, 2.5, -1.4); pit.add(fireLight2);
 const flameMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -700,9 +754,13 @@ function buildProfile() {
   for (let i = 0; i < N; i++) push(R[i], hOf(i));
   const Rt = R[N - 1], Rit = innerR(H);
   const cx = lerp(0, (Rt + Rit) / 2, q), rx = lerp(Rt, (Rt - Rit) / 2, q);
-  const ry = lerp(pot.dome, Math.min((Rt - Rit) / 2, .5) * .72, q), aEnd = Math.PI * (.5 + .5 * q);
-  for (let k = 0; k < RIM; k++) { const a = aEnd * (k + .5) / RIM; push(cx + rx * Math.cos(a), H + ry * Math.sin(a)); }
-  const ex = cx + rx * Math.cos(aEnd), ey = H + ry * Math.sin(aEnd);
+  // an opened rim is compressed by the fingers: a flattish top with rounded
+  // edges, sloping a little down toward the inside — not a round tube
+  const ry = lerp(pot.dome, Math.min((Rt - Rit) / 2, .45) * .5, smooth(0, 1, q)), aEnd = Math.PI * (.5 + .5 * q);
+  const ex2 = 2 / (2 + 1.6 * q), tilt = q * Math.min(.1, (Rt - Rit) * .22);
+  const rimPt = a => { const c = Math.cos(a), s = Math.sin(a), cc = Math.sign(c) * Math.pow(Math.abs(c), ex2), ss = Math.pow(Math.abs(s), ex2); return [cx + rx * cc, H + ry * ss - tilt * (1 - cc) / 2]; };
+  for (let k = 0; k < RIM; k++) { const [x, y] = rimPt(aEnd * (k + .5) / RIM); push(x, y); }
+  const [ex, ey] = rimPt(aEnd);
   const floorY = H - depth;
   const rb = innerR(floorY + .16);
   const fr = Math.max(0, Math.min(.16, rb * .6, depth * .45));
@@ -745,7 +803,7 @@ const RIMWT = new Float32Array(P);   // how much each profile point follows the 
 function updatePotGeometry() {
   buildProfile();
   const irr = pot.irr + .035, q = smooth(0, .25, pot.depth / Math.max(pot.H - pot.F, .01)), H = pot.H;
-  for (let j = 0; j < P; j++) RIMWT[j] = (j >= SEG.rim0 && j < SEG.inner0 ? 1 : smooth(H - .35, H, py[j]) * (j < SEG.rim0 || j < SEG.inner0 + INNER * .3 ? 1 : 0)) * q;
+  for (let j = 0; j < P; j++) RIMWT[j] = (j >= SEG.rim0 && j < SEG.inner0 ? 1 : smooth(H - .35, H, py[j]) * (j < SEG.rim0 || j < SEG.inner0 + INNER * .3 ? 1 : 0)) * smooth(.5, 1, q);
   const amp = .03 + .015 * Math.min(1, H / 3);
   for (let j = 0; j < P; j++) {
     const r0 = pr[j], y = py[j], nr = pnr[j], ny = pny[j], wt = RIMWT[j] * amp;
@@ -797,7 +855,7 @@ let speckSeed = 0;
 {
   const r = mulberry(99);
   let phase = 0; const rph = new Float32Array(SH);
-  for (let j = 0; j < SH; j++) { const v = (j + .5) / SH; phase += (v < .46 ? 1 / 7.5 : v < .54 ? 0 : v < .9 ? 1 / 6.5 : 1 / 5) * (.75 + .5 * vnoise(j * .13, 3, 7)); rph[j] = phase; }
+  for (let j = 0; j < SH; j++) { const v = (j + .5) / SH; phase += (v < .46 ? 1 / 3.2 : v < .54 ? 0 : v < .9 ? 1 / 3 : 1 / 2.6) * (.7 + .6 * vnoise(j * .13, 3, 7)); rph[j] = phase; }
   for (let j = 0; j < SH; j++) {
     const v = (j + .5) / SH;
     for (let i = 0; i < SW; i++) {
@@ -808,7 +866,7 @@ let speckSeed = 0;
       nFine[c] = r();
       const sp = r(); speckF[c] = sp > .994 ? 1 : sp > .988 ? .5 : 0;
       crystF[c] = Math.pow(smooth(.62, .8, fbm(cx * 18, sy * 18, v * 26 + 3, 2)), 2);
-      ridgeBase[c] = Math.sin(TAU * rph[j] + a + (nBlot[c] - .5) * 1.6) * (.55 + .9 * fbm(cx * 2.5 + 7, sy * 2.5, v * 9, 2));
+      ridgeBase[c] = (Math.sin(TAU * rph[j] + a + (nBlot[c] - .5) * 1.6) * .65 + Math.sin(TAU * rph[j] * .31 + a * .5 + 1.3) * .5) * (.45 + .9 * fbm(cx * 2.5 + 7, sy * 2.5, v * 9, 2));
       featherF[c] = fbm(cx * 20 + 1, sy * 20, v * 3.2, 3) * .7 + fbm(cx * 9, sy * 9 + 3, v * 1.5, 2) * .3;
       const l = fbm(cx * 30, sy * 30, v * 4, 2); latF[c] = l > .62 ? 1 : l < .38 ? -1 : 0;
     }
@@ -952,7 +1010,7 @@ function flowStep(dt, K = 26, setRate = .55) {
   for (let c = 0; c < CELLS; c++) { if (mob[c] > 0) { mob[c] *= k; if (mob[c] < .003) mob[c] = 0; } if (wetG[c] > 0) { any = true; wetG[c] -= dt * .22; if (wetG[c] < 0) wetG[c] = 0; } }
   return any;
 }
-/* in the kiln: the thick parts melt and become liquid again */
+/* in the fire: the thick parts melt and become liquid again */
 function melt(dt, over) {
   for (let c = 0; c < CELLS; c++) {
     const t = tot[c]; if (t < .3) continue;
@@ -984,11 +1042,11 @@ function compose() {
       const vary = 1 + blot * .16 + ridge * .03 * (1 - wet);
       br *= vary; bg *= vary; bb *= vary;
       // wet slip collects, pale and creamy, in the grooves between the rings
-      const slip = wet * smooth(.1, -.6, ridge) * .5 * (1 - fz);
+      const slip = wet * (smooth(.1, -.6, ridge) * .18 + smooth(.55, .8, nStreak[c] * .6 + nBlot[c] * .4) * .35) * (1 - fz);
       br = lerp(br, br * 1.22 + .05, slip); bg = lerp(bg, bg * 1.2 + .045, slip); bb = lerp(bb, bb * 1.16 + .04, slip);
       const sp = speckF[c] * (cl.speck > .5 ? 1 : cl.speck * 1.5) * (nFine[c] < cl.speck + .05 ? 1 : 0);
       if (sp > 0) { const k = sp * (.25 + .25 * dryness); br = lerp(br, sc[0], k); bg = lerp(bg, sc[1], k); bb = lerp(bb, sc[2], k); }
-      let rough = lerp(.6, lerp(.9, .82, fz), dryness), coat = wet * (.1 + .3 * slip), ccr = .3, bump = .5 + ridge * (.3 - .1 * dryness), grain = lerp(.45, .95, dryness) * (1 - .3 * fz);
+      let rough = lerp(.58, lerp(.9, .82, fz), dryness), coat = wet * (.22 + .2 * slip), ccr = .38, bump = .5 + ridge * (.16 + .06 * dryness), grain = lerp(.45, .95, dryness) * (1 - .3 * fz);
       let R = br, Gc = bg, B = bb;
       const t = tot[c];
       if (t > .004) {
@@ -1227,14 +1285,14 @@ function frontU() { const yaw = Math.atan2(camera.position.x, camera.position.z)
 const STEP_ICONS = [
   // throw: hands round a lump on the wheel
   '<path d="M7.5 16.5c0-4 2-7.5 4.5-7.5s4.5 3.5 4.5 7.5"/><path d="M4 18.5h16"/><path d="M5 13.5c-.6-1.8.2-3.6 1.8-4.3M19 13.5c.6-1.8-.2-3.6-1.8-4.3"/>',
-  // bisque: kiln
-  '<path d="M5 20V9a7 7 0 0 1 14 0v11z"/><path d="M3.5 20h17"/><path d="M9.5 20v-5.5a2.5 2.5 0 0 1 5 0V20"/>',
+  // dry: the pot hardens in the light
+  '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/>',
   // glaze: a drop
   '<path d="M12 3.5c3.2 4.2 5.8 7.2 5.8 10.4a5.8 5.8 0 0 1-11.6 0c0-3.2 2.6-6.2 5.8-10.4z"/><path d="M9.3 14.5a2.8 2.8 0 0 0 2.2 2.6"/>',
-  // raku: flame
+  // fire: flame
   '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.6-5.4 3.6-8.3.4 1.6 1.4 2.7 2.4 3.2C11.9 6.6 13.4 4.2 15 3c-.3 2.6.6 4.4 2 6.4 1 1.4 1.5 3 1.5 4.9C18.5 18.2 15.9 21 12 21z"/>',
 ];
-const STAGE_STEP = { throw: 0, bisque: 1, glaze: 2, raku: 3, done: 4 };
+const STAGE_STEP = { throw: 0, dry: 1, glaze: 2, fire: 3, done: 4 };
 const stepsEl = $('#steps');
 stepsEl.innerHTML = STEP_ICONS.map((s, i) => (i ? '<b></b>' : '') + `<i><svg viewBox="0 0 24 24">${s}</svg></i>`).join('');
 function updateSteps() { const n = STAGE_STEP[stage] ?? 0; [...stepsEl.querySelectorAll('i')].forEach((el, i) => { el.classList.toggle('done', i < n); el.classList.toggle('now', i === n); }); }
@@ -1260,7 +1318,7 @@ const GS = { tool: 'dip', g: 3, active: false, last: null, dipY: null, sweep: nu
 function setTool(id) { GS.tool = id; [...toolsEl.children].forEach(b => b.classList.toggle('on', b.dataset.id === id)); }
 function setGlaze(i) { GS.g = i; [...jarsEl.children].forEach((b, k) => b.classList.toggle('on', k === i)); dipLine.material.color.setRGB(...GLAZES[i].rawC, THREE.SRGBColorSpace); }
 const nextBtn = $('#next');
-nextBtn.onclick = () => { sfx.tok(); if (stage === 'throw') toBisque(); else if (stage === 'glaze') setStage('raku'); };
+nextBtn.onclick = () => { sfx.tok(); if (stage === 'throw') setStage('dry'); else if (stage === 'glaze') setStage('fire'); };
 $('#sound').onclick = e => { sfx.init(); const on = sfx.toggle(); e.currentTarget.setAttribute('aria-pressed', on); };
 $('#home').onclick = () => { sfx.tok(); newPot(); };
 $('#again').onclick = () => { sfx.tok(); newPot(); };
@@ -1279,8 +1337,8 @@ designForm.addEventListener('submit', async e => {
     const { canvas: img, mode } = await ClayDesign.generate(text);
     if (stage !== 'glaze') return;
     setDesign(img, mode, frontU()); GS.used.design = true; S.interacted = true;
-    wheelTarget = .25; sfx.brush(1);
-    tween(2.2, k => revealDeco(k), () => { sfx.brush(0); wheelTarget = .9; }, ease.inOut);
+    wheelTarget = .25; sfx.brush(.7); GS.revealing = true;
+    tween(2.2, k => revealDeco(k), () => { sfx.brush(0); GS.revealing = false; wheelTarget = .9; }, ease.inOut);
   } catch (err) { console.warn(err); }
   finally { designBusy = false; designForm.classList.remove('busy'); }
 });
@@ -1297,14 +1355,14 @@ const STUDIO_KEY = key.position.clone();
 function setStage(s) {
   stage = s; stageT = 0; S = { interacted: false, idle: 0 };
   updateSteps();
-  show($('#glazeUI'), s === 'glaze'); show($('#kilnUI'), false); show($('#revealUI'), s === 'done');
+  show($('#glazeUI'), s === 'glaze'); show($('#revealUI'), s === 'done');
   show(stepsEl, s !== 'done');
-  show(nextBtn, false); nextBtn.classList.toggle('fire', s === 'glaze'); nextBtn.classList.toggle('kilnB', s === 'throw');
+  show(nextBtn, false); nextBtn.classList.toggle('fire', s === 'glaze');
   ENTER[s] && ENTER[s]();
 }
 
 function resetPot() {
-  pot.T = .45; pot.F = .3; pot.depth = 0; pot.open = 0; pot.wob = 0; pot.irr = .45;
+  pot.T = .45; pot.F = .3; pot.depth = 0; pot.open = 0; pot.wob = 0; pot.irr = .2;
   moundProfile(0);
   for (let j = 0; j < SH; j++) ridgeAmp[j] = .08 + .1 * vnoise(j * .05, 8, 1);
   clearGlaze(); clearDeco(); look.wet = 1; look.bisque = 0; look.fired = 0; look.clay = CLAYS[0];
@@ -1323,7 +1381,7 @@ function moundProfile(c) {
 }
 
 function useStudio() {
-  studio.visible = true; wheel.visible = true; table.visible = false; kiln.visible = false; pit.visible = false; embers.visible = false;
+  studio.visible = true; wheel.visible = true; embers.visible = false; for (const f of flames) f.visible = false; for (const s of smokeP) { s.m.visible = false; s.life = 0; } fireLight.intensity = fireLight2.intensity = 0;
   scene.environmentIntensity = .75; scene.background.set(0x3a2e25); scene.fog.color.set(0x3a2e25); fogBase = .012;
   key.intensity = 4.2; key.color.set(0xffe2bd); key.position.copy(STUDIO_KEY); key.target.position.set(0, .6, 0);
   rim.intensity = 2.2; rim2.intensity = 1.2; hemi.intensity = .75; bounce.intensity = .5; lampLight.intensity = 18;
@@ -1340,66 +1398,57 @@ const ENTER = {
     frame(1.1, 3.8, 6.2, .5, 0);
     updatePotGeometry(); compose();
   },
-  bisque() {
-    show($('#kilnUI'), false);
-    Object.assign(S, { temp: 20, maxT: 20, soak: 0, cooling: false, ready: false });
-    studio.visible = false; wheel.visible = false; kiln.visible = true; pit.visible = false; dust.visible = false;
-    scene.environmentIntensity = .12; scene.background.set(0x0d0705); scene.fog.color.set(0x120806); scene.fog.density = .02;
-    key.intensity = .5; key.color.set(0xffb27a); key.position.set(-4, 9, 6); key.target.position.set(0, .5, 0);
-    rim.intensity = .6; rim2.intensity = .4; hemi.intensity = .18; bounce.intensity = 0;
-    spinner.rotation.y = .3; wheelV = 0; spin = .3;
-    frame(pot.H * .5, pot.H + 2.4, maxR() * 2 + 3.4, .16, 0);
-    Object.assign(rig.c, { ty: rig.ty, dist: rig.dist * 1.2, yaw: -.35, pitch: rig.pitch });
-    S.ready = true; show($('#kilnUI'), true); setVeil(0, 1.2);
-    const p = T => { const a = Math.PI * (1 - T / KILN_MAX); return `${150 + 120 * Math.cos(a)} ${140 - 120 * Math.sin(a)}`; };
-    $('#zone').setAttribute('d', `M${p(BISQUE_LO)} A120 120 0 0 1 ${p(BISQUE_HI)}`);
+  dry() {
+    // cut off with a wire, then a time-lapse: the window light swings across
+    // the room, the pot dries pale and leather-hard, then bone-hard bisque
+    wheelTarget = 0; sfx.zip(); buzz(20);
+    const a0 = Math.atan2(STUDIO_KEY.z, STUDIO_KEY.x), r = Math.hypot(STUDIO_KEY.x, STUDIO_KEY.z);
+    frame(pot.H * .5, pot.H + 2.2, maxR() * 2 + 3, .28, 0);
+    wait(.7, () => {
+      sfx.whoosh(); sfx.dryWind();
+      tween(4.6, (k, raw) => {
+        if (raw > .3 && rnd() < .05) sfx.tick();
+        const day = Math.sin(raw * Math.PI);
+        look.wet = 1 - smooth(.05, .65, raw); look.bisque = smooth(.6, .95, raw); texDirty = true;
+        key.position.set(Math.cos(a0 + day * 1.5) * r, STUDIO_KEY.y - day * 3, Math.sin(a0 + day * 1.5) * r);
+        key.intensity = 4.2 * (1 - .5 * day);
+        key.color.setRGB(1, lerp(.89, .62, day), lerp(.74, .42, day));
+        lampLight.intensity = 18 * (1 - .7 * smooth(.2, .5, raw) * smooth(.9, .6, raw));
+        rig.yaw = day * .7;
+        S.wind = 1 + day * 5;
+      }, () => {
+        key.position.copy(STUDIO_KEY); key.color.set(0xffe2bd); key.intensity = 4.2; lampLight.intensity = 18;
+        bottomDisc.material.color.setRGB(...look.clay.bisqueC, THREE.SRGBColorSpace);
+        setStage('glaze');
+      }, k => k);
+    });
   },
   glaze() {
-    useStudio(); paintHead(look.clay.bisqueC);
+    useStudio();
     wheelTarget = .9; wheelLam = .7; setTool(GS.tool); setGlaze(GS.g); GS.used = {}; GS.sweep = null;
     computeRowGeom();
     frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .32, 0);
-    setVeil(0, 1.2);
   },
-  raku() {
-    setVeil(1, .7); wheelTarget = 0; sfx.whoosh();
-    S.ready = false;
-    wait(.75, () => {
-      studio.visible = false; wheel.visible = false; kiln.visible = false; pit.visible = true; dust.visible = false; embers.visible = true;
-      scene.environmentIntensity = .08; scene.background.set(0x0a0706); scene.fog.color.set(0x0a0706); scene.fog.density = .008;
-      key.intensity = .25; key.color.set(0x9fb0d0); key.position.set(-6, 12, 4); key.target.position.set(0, .5, 0);
-      rim.intensity = .5; rim2.intensity = .2; hemi.intensity = .1; bounce.intensity = 0;
-      bloom.enabled = true; bloom.strength = .0;
-      spinner.rotation.y = 0; spin = 0; wheelV = 0;
-      frame(pot.H * .6, pot.H + 4, maxR() * 2 + 4.5, .2, 0);
-      Object.assign(rig.c, { ty: rig.ty, dist: rig.dist * 1.15, yaw: .5, pitch: .3 });
-      rig.yaw = -.25;
-      for (const s of smokeP) { s.m.visible = false; s.life = 0; }
-      S.ready = true; S.t = 0; setVeil(0, .8);
-      sfx.roar(.2);
-    });
+  fire() {
+    wheelTarget = 0; sfx.ignite(); sfx.roar(.2);
+    for (const s of smokeP) { s.m.visible = false; s.life = 0; }
+    embers.visible = true; bloom.enabled = true; bloom.strength = 0;
+    frame(pot.H * .6, pot.H + 3.6, maxR() * 2 + 4, .22, 0);
+    rig.yaw = -.25;
+    S.ready = true; S.t = 0;
   },
   done() {
-    useStudio(); wheel.visible = false; table.visible = true; dust.visible = true;
-    potMat.emissive.setRGB(0, 0, 0); embers.visible = false; sfx.roar(0);
+    useStudio(); wheelTarget = 0; wheelV = 0;
+    potMat.emissive.setRGB(0, 0, 0); sfx.roar(0);
     bottomDisc.material.color.setRGB(...look.clay.firedC, THREE.SRGBColorSpace);
     look.fired = 1; texDirty = true; compose();
-    S.vel = 0; spin = 0; spinner.rotation.y = 0;
-    key.position.set(-11, 9, 7);
-    frame(pot.H * .5, pot.H + 2.4, maxR() * 2 + 3.4, .2, 0, 1);
-    Object.assign(rig.c, { ty: rig.ty, dist: rig.dist * .85, yaw: .5, pitch: .1 });
+    S.vel = 0;
+    frame(pot.H * .5, pot.H + 2.2, maxR() * 2 + 3, .22, 0, 1);
     rig.yaw = -.2;
     sfx.swell();
   },
 };
 
-function toBisque() {
-  show(nextBtn, false); wheelTarget = 0; S.leaving = true;
-  sfx.zip(); buzz(20);
-  // a wire under the foot, then off to the kiln to dry and fire
-  setVeil(1, .9);
-  wait(1, () => { look.wet = 1; setStage('bisque'); });
-}
 function newPot() {
   setVeil(1, .6);
   wait(.65, () => { setStage('throw'); setVeil(0, 1.2); });
@@ -1411,13 +1460,13 @@ const UPDATE = {
     if (S.phase === 'open') openStep(dt); else shapeStep(dt);
     if (S.phase === 'shape') show(nextBtn, S.shaped && stageT > 1 && !input.down && !S.leaving);
   },
-  bisque(dt) { kilnStep(dt); },
+  dry(dt) { },
   glaze(dt) { glazeStep(dt); show(nextBtn, stageT > 2 && !GS.active && !designBusy && (Object.keys(GS.used).length > 0 || stageT > 8)); },
-  raku(dt) { rakuStep(dt); },
+  fire(dt) { fireStep(dt); },
   done(dt) {
     if (input.down) { S.vel = (input.x - input.px) / Math.max(dt, .001) * .004; input.px = input.x; }
     else S.vel = damp(S.vel, .25, 1.2, dt);
-    spin += S.vel * dt; spinner.rotation.y = spin;
+    spin += S.vel * dt; spinner.rotation.y = spin; head.rotation.y = spin;
   },
 };
 
@@ -1430,10 +1479,9 @@ function openStep(dt) {
   }
   if (!S.done) S.k = Math.min(S.depthT, damp(S.k, S.depthT, 3.2, dt));
   applyOpen(S.k);
-  pot.irr = lerp(.45, .12, S.k);
+  pot.irr = lerp(.2, .08, S.k);
   const dk = S.k - k0;
   sfx.squelch(clamp(dk * 40, 0, 1), 400 + S.k * 500);
-  if (dk > .001 && rnd() < .5) { const a = spin + Math.PI / 2; spawn({ x: Math.sin(a) * pot.R[N - 1] * .6, y: pot.H + .1, z: Math.cos(a) * pot.R[N - 1] * .6, vx: Math.cos(a) * 2.5, vy: rr(1, 2.5), vz: -Math.sin(a) * 2.5, s: rr(.015, .03), c: look.clay.wetC, floor: -.4 }); }
   if (S.k > .9 && !S.done) {
     S.done = true; sfx.squelch(0); sfx.chime(2); buzz([20, 40, 20]);
     const from = S.k;
@@ -1491,11 +1539,6 @@ function shapeStep(dt) {
   if (moved > .004) S.shaped = true;
   sfx.squelch(clamp(.25 + moved * 6, 0, 1), 450 + clamp(moved * 3000, 0, 900));
   const side = p.x < 0 ? -1 : 1, ry = S.mode === 'rim' ? pot.H : clamp(p.y, .05, pot.H), rx = Rat(ry);
-  if (rnd() < dt * (8 + moved * 300)) {
-    camRight();
-    const wx = _right.x * side * rx, wz = _right.z * side * rx;
-    spawn({ x: wx, y: ry, z: wz, vx: wz * wheelV * .45 + wx * .3, vy: rr(.6, 2.2), vz: -wx * wheelV * .45 + wz * .3, s: rr(.012, .03), c: look.clay.wetC, floor: -.4, life: 1.6 });
-  }
   // fingers leave throwing rings where they pass
   const vRow = (.01 + .45 * fi / (N - 1)) * SH;
   for (let j = Math.max(0, Math.floor(vRow - 10)); j < Math.min(SH, vRow + 10); j++) ridgeAmp[j] = Math.min(1.1, ridgeAmp[j] + dt * .5 * Math.exp(-(((j - vRow) / 5) ** 2)));
@@ -1550,7 +1593,7 @@ function blowBubble() {
   to.addScaledVector(toCam, r * .6);
   if (blist.length >= BMAX) return;
   blist.push({ from, to, p: from.clone(), t: 0, dur: rr(.55, 1), r, s: 0, ph: rnd() * 9, col, pop: () => {
-    ring(uu, vv, r * rr(.75, 1), g, rr(.55, .9)); texDirty = true; sfx.pop();
+    ring(uu, vv, r * rr(.75, 1), g, rr(.55, .9)); texDirty = true; sfx.pop(r * 8);
     for (let i = 0; i < 6; i++) spawn({ x: to.x, y: to.y, z: to.z, vx: rr(-1.2, 1.2), vy: rr(.2, 1.4), vz: rr(-1.2, 1.2), s: rr(.008, .018), c: GLAZES[g].rawC, floor: -.4, life: .5 });
   } });
 }
@@ -1575,17 +1618,16 @@ function glazeStep(dt) {
       let du = h.u - GS.last.u; if (du > .5) du -= 1; if (du < -.5) du += 1;
       const dv = h.v - GS.last.v, steps = Math.min(12, 1 + Math.floor(Math.hypot(du * 6, dv * 4) * 40));
       for (let s = 1; s <= steps; s++) { const k = s / steps; splat((GS.last.u + du * k + 1) % 1, GS.last.v + dv * k, .09, g, (.9 * dt + .02) / steps * 3, 0); }
-      sfx.squelch(.2, 1700);
+      sfx.brush(clamp(.3 + Math.hypot(du, dv) / Math.max(dt, .001) * .5, 0, 1));
     } else if (GS.tool === 'bubbles' && h) {
       GS.bubT += dt; if (GS.bubT > .16) { GS.bubT = 0; blowBubble(); sfx.blow(); }
     }
     if (h) GS.last = h;
-  } else if (stage === 'glaze') sfx.squelch(0);
+  } else if (stage === 'glaze') { sfx.squelch(0); if (!GS.revealing) sfx.brush(0); }
   if (glazeLive) { glazeLive = flowStep(dt); if (frameN % 2 === 0) texDirty = true; }
 }
 
-/* ---------- the bisque kiln: hold to heat, keep it in the band ---------- */
-const KILN_MAX = 1200, BISQUE_LO = 940, BISQUE_HI = 1060;
+/* ---------- colour of hot things ---------- */
 const BB = [[0, [.2, .01, 0]], [.25, [.7, .06, .005]], [.48, [1, .22, .02]], [.72, [1, .36, .06]], [1, [1, .55, .16]]];
 const _bb = new THREE.Color();
 function blackbody(tc) {
@@ -1593,51 +1635,9 @@ function blackbody(tc) {
   for (let i = 1; i < BB.length; i++) if (t <= BB[i][0]) { const [a, ca] = BB[i - 1], [b, cb] = BB[i], k = (t - a) / (b - a); return _bb.setRGB(lerp(ca[0], cb[0], k), lerp(ca[1], cb[1], k), lerp(ca[2], cb[2], k)); }
   return _bb.setRGB(1, .55, .16);
 }
-const tempEl = $('#temp'), heatArc = $('#heatArc'), meltRing = $('#meltRing'), flameIcon = $('#flameIcon');
-function kilnStep(dt) {
-  if (!S.ready) return;
-  const heating = input.down && !S.cooling;
-  if (heating) { S.interacted = true; S.temp += (260 + S.temp * .35) * dt * Math.max(.05, 1 - S.temp / 1180); }
-  else if (S.cooling) S.temp -= (S.temp * .5 + 40) * dt;
-  else S.temp = Math.max(20, S.temp - 60 * dt);
-  S.maxT = Math.max(S.maxT, S.temp);
-  const T = S.temp;
-  if (!S.cooling && T >= BISQUE_LO) {
-    S.soak += dt / 2.4;
-    if (S.soak >= 1) { S.cooling = true; sfx.chime(5); buzz([30, 50, 30]); }
-  }
-  // water leaves, then the clay turns to bisque: paler, harder, a little pinker
-  look.wet = 1 - smooth(60, 480, S.maxT); look.bisque = smooth(560, BISQUE_LO, S.maxT);
-  if (frameN % 3 === 0) texDirty = true;
-  if (S.cooling && T < 700 && rnd() < dt * 2.5) sfx.ping();
-  if (S.cooling && T < 240 && !S.done) {
-    S.done = true; sfx.door(); setVeil(1, .8);
-    bottomDisc.material.color.setRGB(...look.clay.bisqueC, THREE.SRGBColorSpace);
-    wait(.85, () => setStage('glaze'));
-  }
-  const glow = Math.pow(smooth(520, 1150, T), 1.5), bb = blackbody(T);
-  potMat.emissive.copy(bb).multiplyScalar(glow * .35);
-  brickMat.emissive.copy(bb).multiplyScalar(glow * .1 + .01); kfloor.material.emissive.copy(bb).multiplyScalar(glow * .1);
-  kshelf.material.emissive.copy(bb).multiplyScalar(glow * .12);
-  coilMat.emissive.copy(blackbody(T + 150)).multiplyScalar(smooth(250, 950, T) * 1.4);
-  const li = smooth(300, 1150, T);
-  kLights[0].intensity = li * 4.5; kLights[1].intensity = li * 2.5;
-  for (const l of kLights) l.color.copy(blackbody(T + 200));
-  embers.visible = true; embers.material.uniforms.heat.value = smooth(700, 1100, T) * .6;
-  grade.uniforms.heat.value = smooth(500, 1150, T) * .5;
-  renderer.toneMappingExposure = 1 - glow * .35;
-  sfx.roar(smooth(80, 1200, T) * .8);
-  heatArc.style.strokeDashoffset = 1 - clamp(T / KILN_MAX, 0, 1);
-  meltRing.style.strokeDashoffset = 1 - clamp(S.soak, 0, 1);
-  flameIcon.style.transform = `translate(150px,140px) scale(${1 + (heating ? .12 + .05 * Math.sin(time * 20) : 0)})`;
-  tempEl.textContent = Math.round(T) + '°';
-  rig.yaw = -.35 + Math.sin(stageT * .12) * .25;
-}
-
-/* ---------- raku: the glazed pot is engulfed in fire, then smoke ---------- */
-const RAKU = 7.2;
-const _flc = new THREE.Color();
-function rakuStep(dt) {
+/* ---------- the fire: the glazed pot is engulfed where it sits, then smoke ---------- */
+const FIRE_T = 7.2;
+function fireStep(dt) {
   if (!S.ready) return;
   S.t += dt; const t = S.t;
   const amt = smooth(.1, 1.3, t) * smooth(5.6, 4.4, t);          // the flames
@@ -1679,9 +1679,13 @@ function rakuStep(dt) {
   sfx.roar(amt);
   if (t > 4.8 && t < 6.8 && rnd() < dt * 3) sfx.ping();
   rig.yaw = damp(rig.yaw, -.25 + t * .03, .5, dt);
-  if (t > RAKU && !S.done) {
-    S.done = true; flash.style.transition = 'opacity .45s ease'; flash.style.opacity = .9;
-    wait(.5, () => { setStage('done'); flash.style.transition = 'opacity 1.6s ease'; flash.style.opacity = 0; });
+  // the room goes dim behind the fire and comes back after
+  const dim = smooth(0, 1.2, t) * smooth(6.6, 5, t);
+  key.intensity = 4.2 * (1 - .8 * dim); lampLight.intensity = 18 * (1 - .65 * dim); hemi.intensity = .75 * (1 - .7 * dim);
+  rim.intensity = 2.2 * (1 - .8 * dim); rim2.intensity = 1.2 * (1 - .8 * dim); bounce.intensity = .5 * (1 - dim);
+  scene.environmentIntensity = .75 * (1 - .75 * dim);
+  if (t > FIRE_T && !S.done) {
+    S.done = true; setStage('done');
   }
 }
 
@@ -1693,7 +1697,6 @@ function currentHint() {
   switch (stage) {
     case 'throw': return S.phase === 'open' ? 'press' : 'shape';
     case 'glaze': return { dip: 'dip', brush: 'brush', bubbles: 'tap' }[GS.tool];
-    case 'bisque': return S.ready && !S.cooling ? 'heat' : null;
     case 'done': return 'spin';
   }
   return null;
@@ -1801,7 +1804,7 @@ function update(dt) {
   UPDATE[stage] && UPDATE[stage](dt);
   // the wheel
   if (!(stage === 'glaze' && GS.spinning) && stage !== 'done') wheelV = damp(wheelV, wheelTarget, stage === 'glaze' ? wheelLam : 1.4, dt);
-  if (stage === 'throw' || stage === 'glaze') { spin += wheelV * dt; spinner.rotation.y = spin; head.rotation.y = spin; }
+  if (stage === 'throw' || stage === 'glaze' || stage === 'dry') { spin += wheelV * dt; spinner.rotation.y = spin; head.rotation.y = spin; }
   sfx.hum(stage === 'glaze' ? wheelV * .25 : stage === 'throw' ? wheelV : 0);
   // squash and wobble
   sqv += (-140 * sq - 9 * sqv) * dt; sq += sqv * dt;
@@ -1810,7 +1813,7 @@ function update(dt) {
   if (texDirty && potMesh.visible) compose();
   updateParticles(dt); updateBubbles(dt); updateCamera(dt); updateHint(dt);
   // atmosphere
-  if (studio.visible && frameN % 2 === 0) drawGobo(time);
+  if (studio.visible && frameN % 2 === 0) drawGobo(time, stage === 'dry' ? S.wind || 1 : 1);
   dust.material.uniforms.time.value = time; embers.material.uniforms.time.value = time;
   grade.uniforms.time.value = time;
 }
