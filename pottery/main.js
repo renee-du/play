@@ -833,8 +833,8 @@ const fireLight2 = new THREE.PointLight(0xff5a10, 0, 12, 1.4); fireLight2.positi
 const flameMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   uniforms: { time: { value: 0 }, amt: { value: 0 }, seed: { value: 0 }, life: { value: 1 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform float time, amt, seed, life; varying vec2 vUv;
+  vertexShader: `attribute float fs; varying vec2 vUv; varying float vFs; void main(){ vUv = uv; vFs = fs; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `uniform float time, amt, seed, life; varying vec2 vUv; varying float vFs;
     float h(vec2 p){ p = fract(p*vec2(.1031,.103)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x); }
     float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
     float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n(p); p*=2.07; a*=.5; } return s; }
@@ -865,6 +865,7 @@ const flameMat = new THREE.ShaderMaterial({
       c = mix(c, vec3(1.,.6,.2), smoothstep(.3, .6, heat));
       c = mix(c, vec3(1.,.9,.68), smoothstep(.62, .95, heat));
       c += vec3(.1,.18,.6)*smoothstep(.14, 0., y)*(1. - d)*.7;          // blue at the roots
+      f *= smoothstep(.6, 1.5, vFs);   // fade where the tongue points at the eye: foreshortened it would squash into streaks
       gl_FragColor = vec4(c*f*amt*.42, 1.);
     }`,
 });
@@ -876,7 +877,7 @@ for (let i = 0; i < 16; i++) {
   const a = i / 16 * TAU + rnd() * .3;
   const g = new THREE.BufferGeometry(), pos = new Float32Array((FSEG + 1) * 2 * 3), uv = new Float32Array((FSEG + 1) * 2 * 2), idx = [];
   for (let k = 0; k <= FSEG; k++) { uv[k * 4] = 0; uv[k * 4 + 1] = k / FSEG; uv[k * 4 + 2] = 1; uv[k * 4 + 3] = k / FSEG; if (k < FSEG) { const q = k * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } }
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('fs', new THREE.BufferAttribute(new Float32Array((FSEG + 1) * 2).fill(1), 1)); g.setIndex(idx);
   const m = new THREE.Mesh(g, flameMat.clone()); m.frustumCulled = false;
   m.material.uniforms.seed.value = rnd() * 50;
   m.userData = { a, r: 1 + rnd() * .35, w: 1.2 + rnd() * .8, h: 1.6 + rnd() * 2.6, ph: rnd() * 9, sp: .7 + rnd() * .8, tw: 1.4 + rnd() * 1.4 };
@@ -2289,7 +2290,7 @@ function fireStep(dt) {
   fireLight.color.copy(blackbody(1100 + 150 * fl)); fireLight2.color.copy(blackbody(980));
   const cq = camera.quaternion;
   const toCam = new THREE.Vector3(), P0 = new THREE.Vector3(), P1 = new THREE.Vector3(), tan = new THREE.Vector3(), side = new THREE.Vector3();
-  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(cq);
+  const camR = new THREE.Vector3(1, 0, 0).applyQuaternion(cq), camU = new THREE.Vector3(0, 1, 0).applyQuaternion(cq);
   const spinA = time * .9, mR = maxR();                           // the whole fire turns round the pot
   for (const f of flames) {
     // each tongue flares and dies on its own cycle, in waves running round the pot,
@@ -2301,7 +2302,10 @@ function fireStep(dt) {
     const hh = (pot.H * (.75 + .45 * life) + u.h * (.25 + .85 * life)) * amt;
     f.visible = amt > .01 && hh > .05; if (!f.visible) continue;
     const half = u.w * (.85 + .3 * life) * (.6 + .4 * amt) * .5 * (.65 + .35 * maxR());
-    const pa = f.geometry.attributes.position.array;
+    const pa = f.geometry.attributes.position.array, fa = f.geometry.attributes.fs.array;
+    // cap the spiral so a tongue's sideways travel stays well under its height: on a wide,
+    // squat pot an uncapped twist laid the flames nearly flat and they smeared into lines
+    const tw = Math.min(u.tw * (.6 + .4 * life), .55 * hh / Math.max(.5, (mR + .18) * u.r));
     const pathAt = (sv, out) => {
       const y = sv * hh;
       const curl = smooth(pot.H * .8, pot.H + 1.6, y);              // above the rim the flames lean in over the mouth
@@ -2310,21 +2314,27 @@ function fireStep(dt) {
       // hug an outer envelope (mostly the widest part), so a narrow waist never
       // bends the tongues sideways and smears them into streaks
       const rad = (lerp((yc(y - .35) + yc(y) * 2 + yc(y + .35)) * .25, mR, .75) + .18) * u.r * (1 - .55 * curl);
-      const ang = u.a + spinA * u.sp * .5 + sv * u.tw * (.6 + .4 * life)
+      const ang = u.a + spinA * u.sp * .5 + sv * tw
         + Math.sin(time * 3.1 * u.sp + sv * 5 + u.ph) * .12 * sv;       // flutter
       return out.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
     };
+    let plen = 0; pathAt(0, P1);
+    for (let k = 1; k <= 12; k++) { pathAt(k / 12, P0); plen += P0.distanceTo(P1); P1.copy(P0); }
     for (let k = 0; k <= FSEG; k++) {
       const sv = k / FSEG;
       pathAt(sv, P0); pathAt(Math.min(1, sv + 1 / FSEG), P1);
       tan.subVectors(P1, P0); if (k === FSEG) { pathAt(sv - 1 / FSEG, P1); tan.subVectors(P0, P1); }
-      tan.normalize(); tan.y += 1.1; tan.normalize();
-      // widen along the screen's horizontal, square to the path: the ribbon always faces the eye
-      // and can never twist edge-on into a thin horizontal streak where it swings toward the camera
-      side.copy(camRight).addScaledVector(tan, -camRight.dot(tan)).normalize().multiplyScalar(half);
+      // the width always lies along the screen's horizontal, so neighbouring cross-sections stay
+      // parallel and can never cross into fans. Where the tongue runs sideways on screen (little
+      // rise for its width) it would squash into horizontal streaks, so it fades out there
+      tan.normalize();
+      fa[k * 2] = fa[k * 2 + 1] = Math.abs(tan.dot(camU)) * plen / (2 * half);
+      side.copy(camR).multiplyScalar(half);
       const o = k * 6; pa[o] = P0.x - side.x; pa[o + 1] = P0.y - side.y; pa[o + 2] = P0.z - side.z; pa[o + 3] = P0.x + side.x; pa[o + 4] = P0.y + side.y; pa[o + 5] = P0.z + side.z;
     }
-    f.geometry.attributes.position.needsUpdate = true;
+    // soften the fade along the tongue so it never shows as a hard band
+    for (let pass = 0; pass < 3; pass++) for (let k = 1; k < FSEG; k++) { const v = Math.min(fa[k * 2], (fa[k * 2 - 2] + fa[k * 2] * 2 + fa[k * 2 + 2]) * .25); fa[k * 2] = fa[k * 2 + 1] = v; }
+    f.geometry.attributes.position.needsUpdate = true; f.geometry.attributes.fs.needsUpdate = true;
     f.position.set(0, 0, 0); f.quaternion.identity(); f.scale.set(1, 1, 1);
     const mu = f.material.uniforms; mu.time.value = time; mu.amt.value = amt * (.35 + .65 * life); mu.life.value = life;
   }
@@ -2654,7 +2664,7 @@ async function addToShelf() {
     items.push({ pid, at: Date.now(), thumb: t.id, model: m.id, sz: +cap.sz.toFixed(2), th: +cap.th.toFixed(3), ar: +cap.ar.toFixed(3) });
     await ref.set({ items });
     SHF.shelvedPot = true; SHF.focus = pid; sfx.chime?.(1); buzz(15);
-    btn.classList.remove('busy'); btn.classList.add('on'); if (lab) lab.textContent = 'On the Shelf';
+    btn.classList.remove('busy'); btn.classList.add('on'); if (lab) lab.textContent = 'Added to Shelf';
     openShelf();
   } catch (e) {
     console.warn('shelf', e); btn.classList.remove('on', 'busy'); if (lab) lab.textContent = 'Add to Shelf';
@@ -2734,7 +2744,7 @@ const shFilter = $('#shFilter'), shMenu = $('#shMenu');
 shFilter.onclick = e => { e.stopPropagation(); const open = shMenu.classList.toggle('open'); shFilter.setAttribute('aria-expanded', open); };
 for (const b of shMenu.querySelectorAll('[data-sort]')) b.onclick = () => {
   SHF.sort = b.dataset.sort; for (const o of shMenu.querySelectorAll('[data-sort]')) o.setAttribute('aria-checked', o === b);
-  shFilter.querySelector('span').textContent = b.textContent; shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false);
+  shFilter.querySelector('.fl > span').textContent = b.textContent; shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false);
   shRows.scrollTop = 0; renderShelf();
 };
 shelfEl.addEventListener('click', e => { if (!shMenu.contains(e.target)) { shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false); } });
@@ -2772,8 +2782,11 @@ async function openPiece(pid) {
   const p = allPieces().find(q => q.pid === pid); if (!p) return;
   const tok = ++view.tok;
   view.pid = pid; view.a = 0; view.v = SPIN_V; view.drag = false;
-  shView.classList.remove('hide'); shView.classList.add('loading'); document.body.classList.add('viewing');
-  const still = $('#shStill'); still.src = blobURL(p.thumb); still.style.display = '';
+  // the card opens on the photo; the live canvas only comes forward, already clipped to the
+  // card, once the 3D piece has drawn a frame, and then the photo fades into it
+  clearTimeout(view.closeT); finishClose();
+  shView.classList.add('loading'); shView.classList.remove('hide');
+  const still = $('#shStill'); still.src = blobURL(p.thumb);
   updateViewLike();
   if (!blobURL(p.model)) return;
   try {
@@ -2790,12 +2803,23 @@ async function openPiece(pid) {
     md.g.computeBoundingBox(); const bb = md.g.boundingBox, h = bb.max.y - bb.min.y, w = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
     const size = Math.max(h * 1.15, w * .95) + .6, cy = bb.min.y + h * .5;
     view.frame = { size, cy, h };
-    view.on = true; still.style.display = 'none'; shView.classList.remove('loading');
+    view.on = true; clipToCard(); document.body.classList.add('viewing');
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (tok === view.tok) shView.classList.remove('loading'); }));
   } catch (e) { console.warn('piece', e); }
 }
+function clipToCard() {
+  const r = shCard.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const cp = `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round 24px)`;
+  if (canvas.style.clipPath !== cp) canvas.style.clipPath = cp;
+  return r;
+}
+// the card fades out with the piece still turning in it; the canvas goes back once it has gone
+function finishClose() {
+  view.on = false; disposeView(); document.body.classList.remove('viewing'); canvas.style.clipPath = '';
+}
 function closePiece() {
-  view.tok++; view.pid = null; view.on = false; disposeView();
-  shView.classList.add('hide'); document.body.classList.remove('viewing'); canvas.style.clipPath = '';
+  view.tok++; view.pid = null; shView.classList.add('hide');
+  clearTimeout(view.closeT); view.closeT = setTimeout(finishClose, 320);
 }
 /* called by the main loop while the shelf is open */
 const _rp = composer.passes[0];
@@ -2804,9 +2828,7 @@ function viewFrame(dt) {
   if (!view.drag) view.v = damp(view.v, SPIN_V, wheelLam, dt);
   if (!view.drag) view.a += view.v * dt; vGroup.rotation.y = view.a;
   // the piece shows in a popup card: clip the canvas to the card, frame the pot to fit it
-  const r = shCard.getBoundingClientRect(), W = innerWidth, H = innerHeight;
-  const cp = `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round 24px)`;
-  if (canvas.style.clipPath !== cp) canvas.style.clipPath = cp;
+  const r = clipToCard(), W = innerWidth, H = innerHeight;
   const f = view.frame, el = .3;
   const dist = f.size * .8 / Math.tan(THREE.MathUtils.degToRad(15)) / Math.max(.2, Math.min(r.height, r.width) / H);
   vCam.position.set(0, f.cy + Math.sin(el) * dist, Math.cos(el) * dist); vCam.lookAt(0, f.cy - f.h * .04, 0);
