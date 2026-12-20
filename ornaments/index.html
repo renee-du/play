@@ -23,9 +23,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .dock button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .dock button.hide{display:none}
 .dock button:not(.hide){animation:rise .6s ease both}
-.dock .pillb{height:44px;padding:0 18px 0 15px;border-radius:999px;font:500 15px/1 Inter,system-ui,-apple-system,sans-serif;letter-spacing:-.005em;white-space:nowrap}
+.dock .pillb{height:44px;padding:0 18px 0 15px;border-radius:999px;font:300 15px/1 Inter,system-ui,-apple-system,sans-serif;letter-spacing:-.005em;white-space:nowrap}
 .dock .iconb{width:44px;height:44px;border-radius:50%;color:#7d746b}
-.dock svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.dock svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .flash{position:fixed;inset:0;z-index:3;background:#fff;opacity:0;pointer-events:none}
 .flash.go{animation:flash .7s ease-out}
 @keyframes flash{0%{opacity:.55}100%{opacity:0}}
@@ -88,7 +88,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .del{border:0;background:transparent;color:#b0574b;cursor:pointer;font:12px system-ui,sans-serif;padding:6px}
 .empty{grid-column:1/-1;text-align:center;color:#a39a91;font:italic 20px/1.4 "Cormorant Garamond",Georgia,serif;padding:18vh 20px;column-span:all}
 </style>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,500&family=Inter:wght@500&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,500&family=Inter:wght@300&display=swap">
 </head>
 <body>
 <div class="tools">
@@ -98,8 +98,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 </div>
 <div class="dock">
   <button id="photo" class="pillb hide" aria-label="Save a picture of the window" title="Save a picture"><svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/></svg>Save</button>
-  <button id="share" class="pillb hide" aria-label="Add this window to the gallery" title="Add to Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg>Add to Gallery</button>
-  <button id="gallery" class="iconb hide" aria-label="Browse the gallery" title="Browse the gallery"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M4 10h16M10 10v9"/></svg></button>
+  <button id="share" class="pillb hide" aria-label="Add this window to the gallery" title="Add to Gallery"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add to Gallery</button>
+  <button id="gallery" class="iconb hide" aria-label="Browse the gallery" title="Browse the gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg></button>
 </div>
 <div class="flash" id="flash"></div>
 <div class="veil" id="veil"></div>
