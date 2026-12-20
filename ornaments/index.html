@@ -1168,7 +1168,7 @@ function noRings(part, pieces, I, glassy, depth = 0) {
   if (part.type !== 'lathe' || depth > 3) return pieces;
   const out = [];
   for (const tris of pieces) {
-    if (wrapBins(part, tris) < 19) { out.push(tris); continue; }   // a big curved shard is fine; only a near-complete O is cut
+    if (wrapBins(part, tris) < 12) { out.push(tris); continue; }   // anything reaching more than half way round would flatten into a C or an O: cut it
     const vs = []; for (let i = 0; i < tris.length; i += 2) vs.push([tris[i], tris[i + 1]]);
     const vMid = vs.map(q => q[1]).sort((a, b) => a - b)[vs.length >> 1], n = 3, u0 = Math.random(), seeds = [];
     for (let k = 0; k < n; k++) { const ut = (u0 + (k + rand(-.15, .15)) / n) % 1; let best = vs[0], bd = 9;
@@ -1431,7 +1431,9 @@ function patternOf(mat) {
   if (!mat.map || !mat.map.image || !mat.map.image.getContext) return null;
   if (mat.userData.pat) return mat.userData.pat;
   const c = mat.map.image, d = mat.alphaMap && mat.alphaMap.image, w = c.width, h = c.height;
-  return mat.userData.pat = { w, h, c: c.getContext('2d').getImageData(0, 0, w, h).data, d: d ? d.getContext('2d').getImageData(0, 0, w, h).data : null };
+  const cd = c.getContext('2d').getImageData(0, 0, w, h).data; let ar = 0, ag = 0, ab = 0; for (let i = 0; i < cd.length; i += 4) { ar += cd[i]; ag += cd[i + 1]; ab += cd[i + 2]; } const np = cd.length / 4;
+  // its average colour: what a melted-in gap takes on, so the fill matches the piece
+  return mat.userData.pat = { w, h, c: cd, d: d ? d.getContext('2d').getImageData(0, 0, w, h).data : null, avg: [ar / np / 255, ag / np / 255, ab / np / 255] };
 }
 function flatPiece(s) {
   const part = s.obj.parts[s.pi], c = s.com, P = [], nS = new THREE.Vector3();
@@ -1566,7 +1568,7 @@ function panelTextures(P, Wp, Hp) {
       const fu = U[i] - Math.floor(U[i]), sx = Math.min(pt.w - 1, fu * pt.w | 0), sy = clamp((1 - V[i]) * pt.h | 0, 0, pt.h - 1), k = (sy * pt.w + sx) * 4;
       // where the melt filled a gap the glass is plain: the pattern fades out over a few pixels instead of smearing
       const keep = 1 - smooth01((dist[i] - 1.5) / 5);
-      const mr = lerp(1, pt.c[k] / 255, keep), mg = lerp(1, pt.c[k + 1] / 255, keep), mb = lerp(1, pt.c[k + 2] / 255, keep), md = pt.d ? pt.d[k] / 255 * keep : 0, e = smooth01(md * 1.25);
+      const mr = lerp(pt.avg[0], pt.c[k] / 255, keep), mg = lerp(pt.avg[1], pt.c[k + 1] / 255, keep), mb = lerp(pt.avg[2], pt.c[k + 2] / 255, keep), md = pt.d ? pt.d[k] / 255 * keep : 0, e = smooth01(md * 1.25);
       // as on the ornament: tint × pattern, a little brighter where the pattern is dense. Clear glass lets the pattern show in its own colour
       const kb = 1 + .4 * e;
       if (p.white) { r = mr * kb; g = mg * kb; b = mb * kb; }
