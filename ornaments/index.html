@@ -80,7 +80,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
   <button id="sound" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   <button id="window" class="hide" aria-label="Make a window from the pieces" title="Make a window"><svg viewBox="0 0 24 24"><path d="M6.5 20.5V10a5.5 5.5 0 0 1 11 0v10.5z"/><path d="M12 4.6v15.9M6.5 13.5h11"/></svg></button>
   <button id="share" class="hide" aria-label="Share this window" title="Share this window"><svg viewBox="0 0 24 24"><path d="M12 15V4.5M8 8.5l4-4 4 4"/><path d="M5.5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></svg></button>
-  <button id="gallery" aria-label="Gallery" title="Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg></button>
+  <button id="gallery" class="hide" aria-label="Gallery" title="Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg></button>
   <button id="reset" aria-label="Set a new table" title="Set a new table"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
 </div>
 <div class="veil" id="veil"></div>
@@ -203,6 +203,7 @@ function glass(tint, base, edge = .92, maps = null, opt = {}) {
   if (maps) { m.map = maps.map; m.alphaMap = maps.dens; }
   // silvered glass reflects in its own colour; a rainbow skin for the iridescent ones
   if (opt.metal) { m.metalness = opt.metal; m.color.set(tint); m.roughness = opt.rough ?? .05; }
+  else if (opt.rough) m.roughness = opt.rough;   // satin: frosted, so the light spreads softly
   if (opt.iri != null) m.iridescence = opt.iri;
   m.userData = { fade: { value: 1 }, tint, glassTint: tint, base };
   // premultiplied: the tinted body lets the room through, the reflections are added on top at full strength
@@ -453,8 +454,8 @@ function makeKinds() {
   const K = {};
   // every ornament is blown thin and lies on its side on the table, the way you'd tip them out of the box.
   // A profile of revolution [[outer radius, y], ...] runs from the bottom tip up to the neck; the neck wears a gold cap or a glass loop
-  const GOLD = () => { const m = new THREE.MeshPhysicalMaterial({ color: '#c9a456', metalness: 1, roughness: .26, envMapIntensity: 1.5, transparent: true });
-    m.userData = { metal: true, tint: '#c9a456' }; return m; };
+  const GOLD = (col = '#c9a456') => { const m = new THREE.MeshPhysicalMaterial({ color: col, metalness: 1, roughness: .26, envMapIntensity: 1.5, transparent: true });
+    m.userData = { metal: true, tint: col }; return m; };
   const ballProf = (R, neckR = .0062) => { const out = [], fe = Math.acos(neckR * 1.1 / R);
     for (let i = 0; i <= 16; i++) { const f = -Math.PI / 2 + i / 16 * (Math.PI / 2 + fe); out.push([Math.max(.0006, R * Math.cos(f)), R + R * Math.sin(f)]); }
     const top = out[out.length - 1][1]; out.push([neckR, top + .0025], [neckR, top + .005]); return out; };
@@ -462,14 +463,14 @@ function makeKinds() {
     const t = o.t ?? .0016, prof = o.prof, top = prof[prof.length - 1][1], H = top;
     const ribA = o.ribs ? o.ribs[1] : 0, ribN = o.ribs ? o.ribs[0] : 0;
     let rmax = 0, yc = 0; for (const [r, y] of prof) if (r > rmax) { rmax = r; yc = y; }
-    const rest = rmax * (1 + Math.max(0, ribA)) + .0003;
+    const rest = rmax * (1 + Math.max(0, ribA, o.bulge || 0)) + .0003;
     const lay = pre => { const m = new THREE.Matrix4().makeTranslation(0, rest, 0).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeRotationZ(-Math.PI / 2))
       .multiply(new THREE.Matrix4().makeTranslation(0, -yc, 0)).multiply(new THREE.Matrix4().makeRotationY(pre)); return m.elements.slice(); };
     const pts = prof.map(([r, y]) => [Math.max(.0006, r - t / 2), y, t]);
     const fx = (th, y, r) => (ribN ? r * ribA * Math.cos(th * ribN) * smooth01(y / (H * .2)) * smooth01((top - y) / (H * .18)) : 0) + (o.fx ? o.fx(th, y, r) : 0);
     const body = o.mat(H);
     const mats = [body];
-    const parts = [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, nu: o.nu || (ribN ? Math.max(120, ribN * 8) : 104), nv: o.nv || 44, xf: lay(0) })];
+    const parts = [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, nu: o.nu || (ribN ? Math.max(120, ribN * 8) : 104), nv: o.nv || 44, th0: o.th0 ?? rand(TAU), xf: lay(0) })];
     const cyl = cylUV(H);
     if (o.cap === 'loop') {
       // hand-blown: the neck is drawn out and turned back on itself into a little glass loop
@@ -477,7 +478,7 @@ function makeKinds() {
       parts.push(tube([[-.0014, top - .0012, 0], [-lr, top + lr * 1.5, 0], [lr, top + lr * 1.5, 0], [.0014, top - .0012, 0]], .0027, { mats: ONE, uvO: cyl, uvI: cyl, nu: 30, nv: 12, whole: true, xf: lay(Math.PI / 2) }));   // solid glass: it snaps off in one piece
     } else {
       // a pressed gold cap with a crown of little petals, and its wire ring
-      mats.push(GOLD()); const nr = prof[prof.length - 1][0], CM = TWO, cy = top - .0045;
+      mats.push(GOLD(o.capCol)); const nr = prof[prof.length - 1][0], CM = TWO, cy = top - .0045;
       const capFx = (th, y, r) => r * .1 * Math.max(0, Math.cos(th * 12)) * smooth01((cy + .003 - y) / .003);
       parts.push(lathe([[.0006, cy + .0098, .0008], [nr * .7, cy + .0098, .0008], [nr + .0011, cy + .0088, .0008], [nr + .0013, cy + .005, .0008], [nr + .0016, cy, .0008]],
         { mats: CM, uvO: cyl, uvI: cyl, fx: capFx, nu: 72, nv: 10, smooth: 1, whole: true, xf: lay(0) }));
@@ -565,23 +566,79 @@ function makeKinds() {
         for (const [g2, s] of [[c, '#e6b955'], [d, 'rgb(240,240,240)']]) { g2.fillStyle = s; g2.beginPath();
           for (let k = 0; k < 14; k++) { const a = k / 14 * TAU, rr = r * rand(.45, 1.15); g2.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * .7); } g2.fill(); } }
     }), { metal: .4, rough: .07 }) });
+  // --- a second box: satin, glitter, a twisted icicle, the sage set and a cranberry ball
+  const glit = (g, x, y, r, cols, n, dn) => { for (let i = 0; i < n; i++) { const a = rand(TAU), q = Math.sqrt(Math.random()) * r; g.c.fillStyle = pick(cols); g.c.fillRect(x + Math.cos(a) * q, y + Math.sin(a) * q * 2.2, rand(1, 2.4), rand(1, 2.4)); g.d.fillStyle = dn; g.d.fillRect(x + Math.cos(a) * q, y + Math.sin(a) * q * 2.2, 2, 2); } };
+  // glitter dripping from the shoulder in tapered flames, gold and silver side by side, with fine trails below
+  const drips = (gold, silver, bg) => (c, d, w, h) => {
+    const G = { c, d }; if (bg) { c.fillStyle = bg; c.fillRect(0, 0, w, h); }
+    for (let k = 0; k < 5; k++) { const x0 = (k + .5) * w / 5 + rand(-8, 8);
+      for (const [dx, cols] of [[-24, gold], [24, silver]]) { const top = h * rand(.08, .14), bot = h * rand(.4, .52), wid = rand(26, 36);
+        const fl = u => wid * Math.sin(Math.PI * Math.min(1, u * 1.15)) * (1 - u * .35);
+        for (const [g2, col] of [[c, cols[0]], [d, 'rgb(230,230,230)']]) { g2.fillStyle = col; g2.beginPath();
+          for (let u = 0; u <= 1; u += .05) g2.lineTo(x0 + dx - fl(u), top + u * (bot - top)); for (let u = 1; u >= 0; u -= .05) g2.lineTo(x0 + dx + fl(u), top + u * (bot - top)); g2.fill(); }
+        for (let y = top; y < bot; y += 1.2) { const u = (y - top) / (bot - top); glit(G, x0 + dx, y, Math.max(.6, fl(u)) * .45, cols, 4, 'rgb(245,245,245)'); }
+        // a thin trail running on down the glass
+        const tl = bot + h * rand(.05, .16); for (const [g2, col] of [[c, cols[1]], [d, 'rgb(215,215,215)']]) { g2.strokeStyle = col; g2.lineWidth = 2.2; g2.beginPath(); g2.moveTo(x0 + dx, bot - 4); g2.lineTo(x0 + dx + rand(-2, 2), tl); g2.stroke(); } } }
+  };
+  const GOLDS = ['#d8b45a', '#c99a3a', '#f1d98c', '#a87c2a'], SILVERS = ['#e9e9e6', '#c9cbc9', '#ffffff', '#a9aca9'];
+  K.mauveGlitter = ornament({ prof: ballProf(.04), tint: '#a68c87', pal: ['#b39a94', '#7a625d', '#ecd9a6', '#d6c3be'], pitch: 1.06,
+    mat: () => { const g = glass('#ffffff', .9, .98, glassMaps(1024, 512, drips(GOLDS, SILVERS, '#a68c87')), { rough: .42 }); g.userData.tint = '#a68c87'; return g; } });
+  K.frostGlitter = ornament({ prof: ballProf(.039), tint: '#e4e4e1', pal: ['#f1f1ee', '#bdbdb9', '#e2c983', '#d6d6d2'], pitch: 1.08, capCol: '#c8cbd0',
+    mat: () => { const g = glass('#ffffff', .82, .97, glassMaps(1024, 512, drips(GOLDS, SILVERS, '#e6e6e3')), { rough: .38 }); g.userData.tint = '#ddd9cf'; return g; } });
+  // clear glass twisted as it was pulled, a milk-white cane wound in the groove
+  { const TW = 520, L = .165;
+    K.twistIcicle = ornament({ prof: [[.0006, 0], [.0028, .02], [.0062, .055], [.0098, .095], [.0125, .128], [.0128, .14], [.0098, .151], [.0058, .158], [.0042, .161], [.0038, .165]], tint: '#e9eeec', pal: ['#f4f7f6', '#c3ccc8', '#ffffff', '#dfe6e3'], pitch: 1.32, t: .0016, cap: 'loop', loopR: .0075, nv: 140, nu: 96, th0: 0, bulge: .2,
+      fx: (th, y, r) => r * .2 * Math.cos(2 * th + y * TW) * smooth01((.158 - y) / .01),
+      mat: H => { const g = glass('#d5e3df', .4, .97, glassMaps(256, 1024, (c, d, w, h) => {
+        // the cane follows the groove: where 2θ + y·twist = π
+        for (const off of [-2, -1, 0, 1, 2]) for (const [g2, col, lw] of [[c, '#fbfbf9', 15], [d, 'rgb(240,240,240)', 15]]) { g2.strokeStyle = col; g2.lineWidth = lw; g2.beginPath();
+          for (let py = 0; py <= h; py += 3) { const y = (1 - py / h) * H, th = (Math.PI - y * TW) / 2; g2.lineTo(((th / Math.PI) % 1 + 1) % 1 * w + off * w, py); } g2.stroke(); }
+      })); g.userData.tint = '#e9eeec'; return g; } }); }
+  // the sage set
+  K.sageGlitter = ornament({ prof: ballProf(.037), tint: '#5f7a58', pal: ['#6f8a66', '#3c5236', '#c9d8b8', '#93ab88'], pitch: 1.1,
+    mat: () => glass('#5f7a58', .92, .98, glassMaps(512, 256, (c, d, w, h) => { for (let i = 0; i < 9000; i++) { const x = rand(w), y = rand(h); c.fillStyle = pick(['#d9e6c9', '#8fa883', '#ffffff', '#4b6344', '#b8cba8']); c.fillRect(x, y, 1.3, 1.3); d.fillStyle = 'rgb(200,200,200)'; d.fillRect(x, y, 1.3, 1.3); } }), { rough: .5 }) });
+  K.sageStripe = ornament({ prof: ballProf(.038), tint: '#b5d1a2', pal: ['#c4dcb2', '#7d9a68', '#e7cf86', '#a8c493'], pitch: 1.12,
+    mat: () => glass('#b8d4a4', .34, .94, glassMaps(512, 512, (c, d, w, h) => { const G = { c, d };
+      for (let k = 0; k < 8; k++) { const x = (k + .5) * w / 8; for (let y = h * .06; y < h * .97; y += 1.6) glit(G, x, y, 2.2, GOLDS, 2, 'rgb(240,240,240)');
+        c.fillStyle = 'rgba(120,160,95,.55)'; c.fillRect(x + w / 16 - 9, h * .08, 18, h * .86); d.fillStyle = 'rgb(70,70,70)'; d.fillRect(x + w / 16 - 9, h * .08, 18, h * .86); } })) });
+  K.harlequin = ornament({ prof: ballProf(.037), tint: '#7fa260', pal: ['#8fb26e', '#4d6a35', '#f2f4ee', '#b4cc98'], pitch: 1.14,
+    mat: () => { const g = glass('#ffffff', .84, .98, glassMaps(512, 512, (c, d, w, h) => {
+      // mirrored diamonds, each facet catching the light a little differently, set in a lattice of white glitter
+      const n = 8, cw = w / n, chh = h / 12;
+      for (let i = -1; i <= n; i++) for (let j = -1; j <= 12; j++) { const x = i * cw + (j % 2 ? cw / 2 : 0), y = j * chh; c.fillStyle = pick(['#7fa260', '#9cbd7c', '#5f8445', '#b5cf98']); c.beginPath(); c.moveTo(x, y - chh); c.lineTo(x + cw / 2, y); c.lineTo(x, y + chh); c.lineTo(x - cw / 2, y); c.closePath(); c.fill(); }
+      for (const [g2, col] of [[c, '#f7f7f2'], [d, 'rgb(225,225,225)']]) { g2.strokeStyle = col; g2.lineWidth = 3.2; for (let i = -12; i <= n + 12; i++) { g2.beginPath(); g2.moveTo(i * cw, 0); g2.lineTo(i * cw + 12 * cw / 2, h); g2.stroke(); g2.beginPath(); g2.moveTo(i * cw, 0); g2.lineTo(i * cw - 12 * cw / 2, h); g2.stroke(); } }
+    }), { metal: .55, rough: .06 }); g.userData.tint = '#7fa260'; return g; } });
+  K.mintStarburst = ornament({ prof: ballProf(.039), tint: '#bcd4b8', pal: ['#dcebd9', '#9fbb9a', '#ffffff', '#3f8a52'], pitch: 1.08,
+    mat: () => { const g = glass('#ffffff', .88, .97, glassMaps(1024, 512, (c, d, w, h) => {
+      c.fillStyle = '#bcd4b8'; c.fillRect(0, 0, w, h);
+      for (const cx of [w * .25, w * .75]) { const cy = h * .55;
+        for (let k = 0; k < 20; k++) { const a = k / 20 * TAU + rand(-.05, .05), L = rand(70, 115);
+          for (let q = 16; q < L; q += 1.2) for (const [g2, col] of [[c, pick(['#ffffff', '#ffffff', '#eef2ec'])], [d, 'rgb(245,245,245)']]) { g2.fillStyle = col; g2.fillRect(cx + Math.cos(a) * q + rand(-1.2, 1.2), cy + Math.sin(a) * q * .9 + rand(-1.2, 1.2), 3.4, 3.4); } }
+        for (let k = 0; k < 14; k++) { const a = rand(TAU), q = rand(2, 26), x = cx + Math.cos(a) * q, y = cy + Math.sin(a) * q, r = rand(4, 7);
+          for (const [g2, col] of [[c, pick(['#1f7a3e', '#2f9a52', '#0f5a2c'])], [d, 'rgb(235,235,235)']]) { g2.fillStyle = col; g2.beginPath(); g2.arc(x, y, r, 0, TAU); g2.fill(); } } }
+    }), { rough: .4 }); g.userData.tint = '#bcd4b8'; return g; } });
+  // a plain, deep cranberry ball, glossy and clear, under an ornate silver cap
+  K.cranberry = ornament({ prof: ballProf(.034), tint: '#9c0f22', pal: ['#b81c30', '#5e0612', '#f2a9b2', '#d9455a'], pitch: 1.16, capCol: '#c9ccd1',
+    mat: () => glass('#9c0f22', .74, .98, null, { metal: .3, rough: .03 }) });
   return K;
 }
 const KINDS = makeKinds();
 // the ornaments tipped out on the table: [kind, x, z, which way it points (degrees)]
 const LAYOUTS = {
   wide: [
-    ['ballGreenRib', -.27, -.13, 30], ['ballCobalt', -.17, -.155, 80], ['finialTeal', -.05, -.14, 205], ['onionAqua', .075, -.16, 300], ['ballBlownGreen', .19, -.135, 250], ['mercuryRed', .3, -.11, 120],
-    ['dropGreen', -.31, .01, 110], ['icicle', -.215, -.04, 160], ['swirlCandy', -.035, .01, 20], ['ballIri', .06, -.025, 200], ['etchedFern', .16, .0, 340], ['finialTeal', .28, .015, 40],
-    ['ballCobalt', -.26, .125, 260], ['onionRed', -.155, .12, 35], ['iceBall', -.035, .13, 140], ['goldLeafTeal', .075, .12, 280], ['etchedChevron', .18, .13, 100], ['ballGreenRib', .29, .15, 190],
+    ['ballGreenRib', -.31, -.2, 30], ['ballCobalt', -.19, -.21, 80], ['finialTeal', -.06, -.2, 205], ['onionAqua', .07, -.215, 300], ['ballBlownGreen', .18, -.2, 250], ['mercuryRed', .3, -.19, 120],
+    ['dropGreen', -.34, -.065, 110], ['icicle', -.22, -.085, 160], ['swirlCandy', -.06, -.065, 20], ['ballIri', .05, -.08, 200], ['etchedFern', .16, -.06, 340], ['mauveGlitter', .29, -.055, 60],
+    ['cranberry', -.32, .07, 230], ['onionRed', -.21, .065, 35], ['iceBall', -.09, .07, 140], ['goldLeafTeal', .03, .065, 280], ['etchedChevron', .145, .075, 100], ['frostGlitter', .265, .075, 300],
+    ['twistIcicle', -.31, .2, 20], ['sageStripe', -.16, .2, 210], ['harlequin', -.05, .2, 120], ['mintStarburst', .065, .205, 40], ['sageGlitter', .175, .2, 290], ['finialTeal', .3, .2, 160],
   ],
   tall: [
-    ['ballGreenRib', -.13, -.34, 30], ['finialTeal', .0, -.36, 200], ['ballCobalt', .13, -.33, 80],
-    ['onionAqua', -.14, -.2, 300], ['ballBlownGreen', .0, -.2, 250], ['mercuryRed', .14, -.19, 120],
-    ['icicle', -.15, -.09, 75], ['swirlCandy', .0, -.06, 20], ['ballIri', .14, -.05, 200],
-    ['etchedFern', -.14, .1, 340], ['dropGreen', .01, .09, 100], ['onionRed', .15, .1, 35],
-    ['iceBall', -.13, .22, 140], ['goldLeafTeal', .0, .22, 280], ['etchedChevron', .13, .22, 100],
-    ['ballCobalt', -.08, .35, 260], ['finialTeal', .08, .35, 160],
+    ['ballGreenRib', -.17, -.43, 30], ['finialTeal', .02, -.43, 0], ['ballCobalt', .16, -.43, 80],
+    ['onionAqua', -.17, -.3, 300], ['ballBlownGreen', -.05, -.3, 250], ['mercuryRed', .07, -.3, 120], ['mauveGlitter', .18, -.31, 60],
+    ['swirlCandy', -.17, -.17, 20], ['ballIri', -.06, -.17, 200], ['cranberry', .05, -.17, 230], ['onionRed', .16, -.17, 35],
+    ['etchedFern', -.16, -.035, 340], ['dropGreen', -.035, -.03, 100], ['frostGlitter', .08, -.035, 300], ['sageGlitter', .19, -.03, 290],
+    ['iceBall', -.16, .1, 140], ['goldLeafTeal', -.04, .1, 280], ['etchedChevron', .08, .1, 100], ['mintStarburst', .19, .1, 40],
+    ['sageStripe', -.15, .23, 210], ['harlequin', -.03, .23, 120], ['ballCobalt', .09, .23, 260],
+    ['icicle', -.1, .36, 0], ['twistIcicle', .12, .36, 0],
   ],
 };
 
@@ -868,26 +925,46 @@ const hammer = new THREE.Group(), hPivot = new THREE.Group();
 // where the face will land: a small ring lying on whatever is under the pointer
 const aim = new THREE.Mesh(new THREE.RingGeometry(.0042, .0058, 40), new THREE.MeshBasicMaterial({ color: 0x1d1a17, transparent: true, opacity: .55, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 }));
 aim.renderOrder = 20; aim.visible = false; scene.add(aim);
-const HAM = { point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), vis: 0, touch: false, hideT: 0, t: 9, pending: null, k0: 1 };
-const LIFT = .07, TILT = .55;
+const HAM = { target: new THREE.Vector3(), point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), vis: 0, touch: false, hideT: 0, t: 9, pending: null, k0: 1 };
+const LIFT = .07, TILT = .55, WIND = 1.25;   // the ornaments sit close to the lens, so the hammer draws back less to stay in view
+const GRIP = { x: Math.cos(.42) * .24, y: .035 + Math.sin(.42) * .24 }; // where the hand holds the handle, in the hammer's frame
+const CH = { on: false, t0: 0, k: 1, touch: false, xy: null };
+const chargeLevel = () => CH.on ? clamp((performance.now() - CH.t0 - 200) / 850, 0, 1) : 0;
 function hammerUpdate(rdt) {
   HAM.t += rdt;
-  const tHit = .065;
+  // a swing that starts low (rapid taps) first pops the hammer up for a moment, so every tap is its own clear blow
+  const tLift = HAM.lift0 < .5 ? .035 : 0, top = tLift ? .65 : Math.max(HAM.k0 || 1, .9);
+  const tHit = tLift + .065 + .045 * Math.max(0, top - 1);
   let k; // 1 = raised, 0 = face on the target
-  if (HAM.t < tHit) { const u = HAM.t / tHit; k = HAM.k0 * (1 - u * u * u); }
+  if (HAM.t < tLift) { const u = HAM.t / tLift; k = lerp(HAM.lift0, top, 1 - (1 - u) * (1 - u)); }
+  else if (HAM.t < tHit) { const u = (HAM.t - tLift) / (tHit - tLift); k = top * (1 - u * u * u); }
   else { const u = HAM.t - tHit; k = 1 - Math.exp(-u * 7) * Math.cos(u * 9) * (1 - Math.min(1, u * 1.2) * 0); k = clamp(k, -.05, 1.15); }
+  // held: the hammer draws back further the longer you hold, trembling a little when fully wound
+  if (CH.on) { const c = chargeLevel(), e = c * c * (3 - 2 * c); CH.k += ((1 + WIND * e) - CH.k) * Math.min(1, rdt * 9); k = Math.max(k, CH.k); }
+  else CH.k = Math.max(1, k);
   HAM.k = k;
   if (HAM.pending && HAM.t >= tHit) { const p = HAM.pending; HAM.pending = null; strike(p); }
-  hammer.position.copy(HAM.point).addScaledVector(UP, LIFT * Math.max(0, k));
+  // past 1 the hammer is wound back: it rises less than it turns, and draws back along its handle toward you
+  const over = Math.max(0, k - 1), liftK = Math.min(k, 1) + over * .25;
+  // glide rather than jump: the drawn hammer and its ring ease toward where you are pointing
+  if (HAM.t > .12 && !HAM.touch) HAM.point.lerp(HAM.target, 1 - Math.exp(-rdt * 26)); else if (HAM.touch && CH.on) HAM.point.lerp(HAM.target, 1 - Math.exp(-rdt * 26));
+  hammer.position.copy(HAM.point).addScaledVector(UP, LIFT * Math.max(0, liftK));
+  if (CH.on && chargeLevel() >= 1) hammer.position.add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(.0016));
   const cr = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), cf = new THREE.Vector3().subVectors(camera.position, HAM.point); cf.y = 0; cf.normalize();
   const d = cr.multiplyScalar(.75).add(cf.multiplyScalar(.65)).normalize();
   hammer.rotation.set(0, Math.atan2(-d.z, d.x), 0);
-  hPivot.rotation.z = -TILT * k;
+  hammer.position.addScaledVector(d, over * .014);
+  // the resting tilt turns about the face; winding back turns about the hand, so the head arcs up and over the grip
+  const base = -TILT * Math.min(k, 1), phi = base - over * .68;
+  const gx = GRIP.x, gy = GRIP.y, cb = Math.cos(base), sb = Math.sin(base), cp = Math.cos(phi), sp = Math.sin(phi);
+  hPivot.position.set((cb * gx - sb * gy) - (cp * gx - sp * gy), (sb * gx + cb * gy) - (sp * gx + cp * gy), 0);
+  hPivot.rotation.z = phi;
   if (HAM.touch) { HAM.hideT -= rdt; HAM.vis = clamp(HAM.hideT / .35, 0, 1); }
   hammer.visible = HAM.vis > .01;
   hammer.traverse(m => { if (m.material && m !== aim) m.material.opacity = HAM.vis; });
   aim.visible = !HAM.touch && HAM.vis > .9;
-  if (aim.visible) { aim.position.copy(HAM.point).addScaledVector(HAM.normal, .0006); aim.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), HAM.normal); }
+  if (aim.visible) { aim.position.copy(HAM.point).addScaledVector(HAM.normal, .0006); aim.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), HAM.normal);
+    const full = CH.on && chargeLevel() >= 1; aim.scale.setScalar(full ? 1.25 + .2 * Math.sin(performance.now() * .02) : 1 + chargeLevel() * .2); }
 }
 
 /* ---------------------------------------------------------------- physics */
@@ -1021,14 +1098,15 @@ function triArea(part, tris) { let a = 0; for (let i = 0; i < tris.length; i += 
 function centroidOf(part, tris) { let x = 0, y = 0, z = 0, n = 0; for (let i = 0; i < tris.length; i += 2) { const p = mid(part, tris[i], tris[i + 1]).p; x += p[0]; y += p[1]; z += p[2]; n++; } return [x / n, y / n, z / n]; }
 // the first blow breaks an object into a handful of large pieces; every blow after makes them smaller
 const FIRST_BLOW = { glass: [14, .05, .5], flat: [11, .065, .55], orn: [17, .035, .42] };
-function smash(o, hitWorld) {
+function smash(o, hitWorld, power = 0) {
   o.broken = true; root.remove(o.group);
   const inv = new THREE.Matrix4().copy(o.group.matrixWorld).invert();
   const Il = hitWorld.clone().applyMatrix4(inv), I = [Il.x, Il.y, Il.z];
   const cands = [];
   o.parts.forEach(part => { if (!part.whole) for (let i = 0; i < part.full.length; i += 6) cands.push(mid(part, part.full[i], part.full[i + 1]).p); });
   const glassy = o.glass, [ns, d0, sp0] = FIRST_BLOW[o.def.flat ? 'flat' : o.def.orn ? 'orn' : 'glass'];
-  const seeds = seedsAround(cands, I, ns, d0, sp0);
+  // a full wind-up shatters it finer
+  const seeds = seedsAround(cands, I, Math.round(ns * (1 + 1.5 * power)), d0 * (1 - .35 * power), sp0 * (1 - .3 * power));
   const quat = o.group.quaternion.clone(), P0 = o.group.position.clone();
   o.parts.forEach((part, pi) => {
     // the gold cap and its ring come away whole
@@ -1045,8 +1123,8 @@ function smash(o, hitWorld) {
       makeShard(o, pi, tris, P0, quat, vel, wv);
     }
   });
-  burst(hitWorld, o.def, o.def.flat ? 1 : 1.1, glassy);
-  juice(.07, .28, .55, .006);
+  burst(hitWorld, o.def, (o.def.flat ? 1 : 1.1) * (1 + .5 * power), glassy);
+  juice(.07 + .05 * power, .28 - .1 * power, .55 + .3 * power, .006 + .006 * power);
   const pan = panX(hitWorld.x);
   if (glassy) { play('glass_smash', { gain: 1.15, rate: rand(.9, 1.0) * Math.min(1, o.def.pitch), pan, verb: .7 }); }
   for (const n of objs) { if (n === o || n.broken) continue; const d = Math.hypot(n.x - o.x, n.z - o.z); if (d < .38) { n.wobV.x += (n.x - o.x) / d * (1 - d / .38) * 1.4; n.wobV.y += (n.z - o.z) / d * (1 - d / .38) * 1.4;
@@ -1109,13 +1187,14 @@ function pickAt(cx, cy) {
 }
 function strike(hit) {
   if (!hit) return;
-  if (hit.obj && !hit.obj.broken) { smash(hit.obj, hit.point); return; }
+  const pw = hit.power || 0;
+  if (hit.obj && !hit.obj.broken) { smash(hit.obj, hit.point, pw); return; }
   const p = hit.point;
-  const near = shards.filter(s => s.mesh.position.distanceTo(p) < s.rad * .9 + .014).sort((a, b) => a.mesh.position.distanceTo(p) - b.mesh.position.distanceTo(p)).slice(0, 8);
+  const near = shards.filter(s => s.mesh.position.distanceTo(p) < s.rad * .9 + .014 + .03 * pw).sort((a, b) => a.mesh.position.distanceTo(p) - b.mesh.position.distanceTo(p)).slice(0, Math.round(8 + 14 * pw));
   if (hit.shard && shards.includes(hit.shard) && !near.includes(hit.shard)) near.unshift(hit.shard);
   if (near.length) {
     const mats = new Set(); const def = near[0].obj.def;
-    for (const s of near) { mats.add(s.obj.glass); breakShard(s, p, 1); }
+    for (const s of near) { mats.add(s.obj.glass); breakShard(s, p, 1 + .6 * pw); }
     for (const s of statics.slice()) { const d = s.mesh.position.distanceTo(p); if (d < .07 && Math.random() < .7) { wake(s); s.v.set((s.mesh.position.x - p.x) * 6, rand(.3, .9) * (1 - d / .07), (s.mesh.position.z - p.z) * 6); s.w.set(rand(-6, 6), rand(-6, 6), rand(-6, 6)); s.bounces = 1; } }
     const glassy = mats.has(true) && !mats.has(false);
     flash.position.set(p.x, p.y + .03, p.z); flash.intensity = 1;
@@ -1230,9 +1309,11 @@ function frame(now) {
   if (shake > 1e-5) camera.position.add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(shake));
   // while the view is turning the table slides under a still pointer: rest the hammer, aim again once it settles
   const turning = now - (VIEW.lastOrbit || -1e9) < 220 || Math.abs(VIEW.tAz - VIEW.az) + Math.abs(VIEW.tEl - VIEW.el) + Math.abs(VIEW.tDist - VIEW.dist) / VIEW.fit > .004;
-  if (DRAG || WIN.mode) { HAM.vis = 0; HAM.touch = false; }
+  if (CH.on && CH.touch && !touches.has(CH.id)) { CH.on = false; HAM.hideT = Math.min(HAM.hideT, .4); }
+  if (CH.on && CH.touch && CH.xy && HAM.t > .12) { const h = pickAt(CH.xy[0], CH.xy[1]); if (h) { HAM.target.copy(h.point); HAM.normal.copy(h.normal); } }
+  if (DRAG || WIN.mode) { HAM.vis = 0; HAM.touch = false; CH.on = false; }
   else if (!HAM.touch) {
-    if (hoverXY && !turning) { if (HAM.t > .12) { const h = pickAt(hoverXY[0], hoverXY[1]); if (h) { HAM.point.copy(h.point); HAM.normal.copy(h.normal); } } HAM.vis = Math.min(1, HAM.vis + rdt * 8); }
+    if (hoverXY && !turning) { if (HAM.t > .12) { const h = pickAt(hoverXY[0], hoverXY[1]); if (h) { HAM.target.copy(h.point); HAM.normal.copy(h.normal); } } HAM.vis = Math.min(1, HAM.vis + rdt * 8); }
     else HAM.vis = Math.max(0, HAM.vis - rdt * 10);
   }
   hammerUpdate(rdt);
@@ -1247,9 +1328,9 @@ const WIN = { mode: null, t: 0, spin: 0, spinV: 0, fade: 1, fadeT: 1, P: null };
 const camGoal = new THREE.Vector3(); let camFollow = false;
 const WHITE = new THREE.Color(0xffffff), DUSK = new THREE.Color(0xc4bfb7);
 const winBtn = document.getElementById('window'); let winBtnShown = false;
-const shareBtn = document.getElementById('share'); let shareShown = false;
+const shareBtn = document.getElementById('share'), galBtn = document.getElementById('gallery'); let shareShown = false;
 function updateWinBtn() { const show = !WIN.mode && !reform && shards.length > 0; if (show !== winBtnShown) { winBtnShown = show; winBtn.classList.toggle('hide', !show); }
-  const sh = WIN.mode === 'show' && WIN.t > 1.2; if (sh !== shareShown) { shareShown = sh; shareBtn.classList.toggle('hide', !sh); } }
+  const sh = WIN.mode === 'show' && WIN.t > 1.2; if (sh !== shareShown) { shareShown = sh; shareBtn.classList.toggle('hide', !sh); galBtn.classList.toggle('hide', !sh); } }
 function applyFade(f) {
   for (const o of objs) { if (o.broken) continue;
     for (const m of o.def.mats) { if (m.userData.fade) m.userData.fade.value = f; else if (m.userData.metal) m.opacity = f; }
@@ -1720,7 +1801,7 @@ function groundAt(cx, cy) { ndc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight)
 function grabbable(h) { if (!h || reform || WIN.mode) return false; if (h.obj && !h.obj.broken) return !h.obj.dropping; return !!(h.shard && shards.includes(h.shard)); }
 function pressAt(x, y, id, touch) {
   const hit = pickAt(x, y); if (!grabbable(hit)) return false;
-  PRESS = { x, y, id, touch, hit, timer: setTimeout(() => { if (PRESS && !DRAG) beginDrag(); }, 260) };
+  PRESS = { x, y, id, touch, hit, timer: 0 };
   return true;
 }
 function cancelPress() { if (PRESS) clearTimeout(PRESS.timer); PRESS = null; }
@@ -1786,12 +1867,15 @@ function endDrag() {
 let hoverXY = null;
 const cv = renderer.domElement, touches = new Map();
 let tapTimer = null, tapAt = null, gesture = null, rdrag = null;
-function swingAt(x, y, touch) {
+function swingAt(x, y, touch, power = 0) {
   audioInit(); if (reform || WIN.mode) return;
   const hit = pickAt(x, y); if (!hit) return;
+  hit.power = power;
+  // a long wind-up comes down with a soft rush of air
+  if (power > .25) play('swing', { gain: .12 + .2 * power, rate: rand(.92, 1.04), pan: panX(hit.point.x), verb: .4 });
   if (HAM.pending) strike(HAM.pending);
-  HAM.touch = touch; HAM.point.copy(hit.point); HAM.normal.copy(hit.normal);
-  HAM.vis = 1; HAM.hideT = 1.1; HAM.k0 = Math.max(0, Math.min(1, HAM.k ?? 1)); HAM.t = 0; HAM.pending = hit;
+  HAM.touch = touch; HAM.point.copy(hit.point); HAM.target.copy(hit.point); HAM.normal.copy(hit.normal);
+  HAM.vis = 1; HAM.hideT = 1.1; HAM.lift0 = Math.max(0, HAM.k ?? 1); HAM.k0 = Math.max(0, Math.min(1 + WIND, HAM.k ?? 1)); HAM.t = 0; HAM.pending = hit;
 }
 function gestureState() { const p = [...touches.values()]; return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2, d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) }; }
 cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -1801,24 +1885,30 @@ cv.addEventListener('pointerdown', e => {
   if (WIN.mode) { if (WIN.mode === 'show' && !SPIN) { SPIN = { id: e.pointerId, x: e.clientX, t: performance.now() }; WIN.spinV = 0; cv.style.cursor = 'grabbing'; try { cv.setPointerCapture(e.pointerId); } catch (er) { } } return; }
   if (e.pointerType === 'mouse') {
     if (e.button === 2) { rdrag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); return; }
-    if (e.button === 0) { if (pressAt(e.clientX, e.clientY, e.pointerId, false)) { try { cv.setPointerCapture(e.pointerId); } catch (er) { } } else swingAt(e.clientX, e.clientY, false); }
+    // hold to draw the hammer back; press on glass and move to pick it up instead
+    if (e.button === 0) { if (pressAt(e.clientX, e.clientY, e.pointerId, false)) PRESS.t = e.timeStamp; CH.on = true; CH.t0 = performance.now(); CH.touch = false; try { cv.setPointerCapture(e.pointerId); } catch (er) { } }
     return;
   }
+  if (CH.on && CH.touch && CH.id !== e.pointerId) CH.on = false; // a new tap: whatever was winding is over
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (touches.size === 1) {
-    if (pressAt(e.clientX, e.clientY, e.pointerId, true)) return;
-    // wait a breath to see whether a second finger follows
-    tapAt = { x: e.clientX, y: e.clientY };
-    clearTimeout(tapTimer); tapTimer = setTimeout(() => { if (touches.size <= 1 && tapAt && !gesture) swingAt(tapAt.x, tapAt.y, true); tapAt = null; }, 70);
-  } else if (touches.size === 2) { clearTimeout(tapTimer); tapAt = null; cancelPress(); endDrag(); gesture = gestureState(); }
+    if (pressAt(e.clientX, e.clientY, e.pointerId, true)) PRESS.t = e.timeStamp;
+    // wait a breath to see whether a second finger follows, then start drawing the hammer back
+    tapAt = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    clearTimeout(tapTimer); tapTimer = setTimeout(() => { if (touches.size === 1 && touches.has(e.pointerId) && tapAt && !gesture && !DRAG) { CH.on = true; CH.t0 = performance.now() - 70; CH.touch = true; CH.xy = [tapAt.x, tapAt.y]; CH.id = e.pointerId; HAM.touch = true; HAM.vis = 1; HAM.hideT = 9; } tapAt = null; }, 70);
+  } else if (touches.size === 2) { clearTimeout(tapTimer); tapAt = null; cancelPress(); endDrag(); gesture = gestureState(); if (CH.on && CH.touch) { CH.on = false; HAM.hideT = .3; } }
 });
 addEventListener('pointermove', e => {
   if (SPIN) { if (e.pointerId !== SPIN.id) return; const now = performance.now(), dx = e.clientX - SPIN.x, d = dx * 7 / Math.max(320, Math.min(innerWidth, 900));
     WIN.spin += d; WIN.spinV = lerp(WIN.spinV, d / Math.max(.008, (now - SPIN.t) / 1000), .5); SPIN.x = e.clientX; SPIN.t = now; return; }
-  if (PRESS && e.pointerId === PRESS.id && !DRAG && Math.hypot(e.clientX - PRESS.x, e.clientY - PRESS.y) > (PRESS.touch ? 9 : 5)) beginDrag();
+  if (PRESS && e.pointerId === PRESS.id && !DRAG && Math.hypot(e.clientX - PRESS.x, e.clientY - PRESS.y) > (PRESS.touch ? 9 : 5)) {
+    // judged by when the finger really moved, not when a busy frame got round to it
+    if (e.timeStamp - (PRESS.t ?? e.timeStamp) < 250) { CH.on = false; clearTimeout(tapTimer); tapAt = null; HAM.hideT = .3; beginDrag(); } else cancelPress(); }
+  if (CH.on && CH.touch && e.pointerId === CH.id) CH.xy = [e.clientX, e.clientY];
   if (DRAG && e.pointerId === DRAG.id) { moveDrag(e.clientX, e.clientY); return; }
   if (e.pointerType === 'mouse') {
     if (rdrag) { orbit(-(e.clientX - rdrag.x) * .006, (e.clientY - rdrag.y) * .005); rdrag = { x: e.clientX, y: e.clientY }; return; }
+    if (CH.on && !CH.touch && !(e.buttons & 1)) CH.on = false; // the button is no longer held
     HAM.touch = false; if (e.target !== cv) { hoverXY = null; return; } hoverXY = [e.clientX, e.clientY]; return;
   }
   if (!touches.has(e.pointerId)) return;
@@ -1828,8 +1918,15 @@ addEventListener('pointermove', e => {
 }, { passive: false });
 const endTouch = e => {
   if (SPIN && e.pointerId === SPIN.id) { if (performance.now() - SPIN.t > 90) WIN.spinV = 0; SPIN = null; cv.style.cursor = WIN.mode ? 'grab' : ''; }
-  if (DRAG && e.pointerId === DRAG.id) endDrag();
-  else if (PRESS && e.pointerId === PRESS.id) { const p = PRESS; cancelPress(); if (e.type === 'pointerup') swingAt(p.x, p.y, p.touch); }
+  if (DRAG && e.pointerId === DRAG.id) { endDrag(); CH.on = false; }
+  else {
+    if (PRESS && e.pointerId === PRESS.id) cancelPress();
+    // a tap that lifts before the wind-up starts is simply a swing
+    if (e.pointerType !== 'mouse' && e.type === 'pointerup' && tapAt && tapAt.id === e.pointerId && touches.size === 1 && !gesture) { clearTimeout(tapTimer); const t = tapAt; tapAt = null; swingAt(t.x, t.y, true, 0); }
+    if (CH.on && (e.pointerType === 'mouse' ? !CH.touch : (CH.touch && e.pointerId === CH.id))) {
+      const power = chargeLevel(), xy = e.pointerType === 'mouse' ? [e.clientX, e.clientY] : CH.xy; CH.on = false;
+      if (e.type === 'pointerup' && xy) swingAt(xy[0], xy[1], e.pointerType !== 'mouse', power); else HAM.hideT = .3; }
+  }
   if (e.pointerType === 'mouse') { if (rdrag) rdrag = null; return; }
   touches.delete(e.pointerId); if (touches.size < 2) gesture = null;
 };
@@ -1848,7 +1945,7 @@ addEventListener('resize', () => {
 });
 document.getElementById('sound').addEventListener('click', e => { SFX.on = !SFX.on; e.currentTarget.setAttribute('aria-pressed', SFX.on); audioInit(); });
 document.getElementById('reset').addEventListener('click', () => startReform());
-window.__smash = { pickAt, strike, share: () => { SHOT.want = true; }, openGallery, state: () => ({ objs: objs.map(o => [o.kind, o.broken]), shards: shards.length, statics: statics.length, flying: shards.filter(s => !s.asleep).length }),
+window.__smash = { pickAt, strike, charging: () => CH.on ? +chargeLevel().toFixed(2) : false, hamK: () => HAM.k, share: () => { SHOT.want = true; }, openGallery, state: () => ({ objs: objs.map(o => [o.kind, o.broken]), shards: shards.length, statics: statics.length, flying: shards.filter(s => !s.asleep).length }),
   shardScreen: () => { const s = pick(shards); if (!s) return null; const v = s.mesh.position.clone().project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; },
   reform: () => startReform(), reforming: () => !!reform, objs: () => objs, THREE, win: () => WIN.mode, winObj: () => WIN, enterWindow, dtMax: v => { DT_MAX = v; }, spin: a => { WIN.spin = a; },
   screen: kind => { const o = objs.find(q => q.kind === kind && !q.broken); if (!o) return null; const v = new THREE.Vector3(o.x, o.def.flat ? .015 : o.H * .55, o.z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; } };
