@@ -377,7 +377,7 @@ const sfx = (() => {
     pop(size = 1) {
       // a bright click as the film breaks, a tiny rising pip, a soft wet tap of glaze
       const p = 1 / clamp(size, .5, 2) * (.85 + Math.random() * .3);
-      if (has('pop')) { play('pop', { gain: .3, rate: p * 1.25, send: .4, pan: (Math.random() - .5) * .5 }); burst({ type: 'lowpass', freq: 900, a: .002, d: .05, vol: .04, send: .2, when: .008 }); return; }
+      if (has('pop')) { play('pop', { gain: .16, rate: p * 1.6, send: .5, pan: (Math.random() - .5) * .5 }); return; }
       burst({ type: 'highpass', freq: 2500, a: .0005, d: .01, vol: .12, send: .25 });
       tone(1150 * p, { a: .001, d: .03, vol: .09, glide: 2.1, send: .45 });
       burst({ type: 'lowpass', freq: 900, a: .002, d: .05, vol: .05, send: .2, when: .008 });
@@ -801,24 +801,28 @@ const flameMat = new THREE.ShaderMaterial({
     float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
     float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n(p); p*=2.07; a*=.5; } return s; }
     void main(){
-      vec2 uv = vUv; float y = uv.y, T = time*1.0 + seed*13.;
-      // the whole tongue sways, more at the top
-      float sway = (n(vec2(T*1.3, seed*7.)) - .5)*.25*y*y + sin(T*2.3 + y*3.)*.03*y;
-      float x = (uv.x - .5 - sway);
-      // teardrop: widest a little above the base, narrowing to a point
-      float wdt = .34*(.6 + .4*smoothstep(0., .25, y))*pow(max(0., 1. - y), .75)*(.75 + .25*life);
-      float edge = 1. - abs(x)/max(wdt, 1e-3);
-      vec2 q = vec2(x*5. + seed*3., y*3.4 - T*2.8);
-      float turb = fbm(q + vec2(fbm(q*.8 + vec2(0., -T)), 0.)*.9);
-      float f = edge*1.3 + (turb - .5)*1.6*(.35 + y) - y*.55*(1.4 - life*.6);
-      f = smoothstep(0., .45, f);
-      f *= smoothstep(0., .14, y + (turb - .5)*.08);
-      // colour by heat: hotter low and in the core
-      float heat = clamp((1. - y*1.15)*(.55 + .45*edge) + (turb - .5)*.3, 0., 1.);
-      vec3 c = mix(vec3(.45,.03,0.), vec3(1.,.3,.03), smoothstep(.05, .45, heat));
-      c = mix(c, vec3(1.,.62,.2), smoothstep(.4, .75, heat));
-      c = mix(c, vec3(1.,.92,.72), smoothstep(.78, .98, heat));
-      gl_FragColor = vec4(c*f*amt*.55, 1.);
+      vec2 uv = vUv; float y = uv.y, T = time + seed*13.;
+      float sway = (n(vec2(T*1.3, seed*7.)) - .5)*.2*y*y;
+      float x = uv.x - .5 - sway;
+      // body: widest low down, tapering to ragged tips
+      float wdt = .44*(.55 + .45*smoothstep(0., .2, y))*pow(max(0., 1. - y), .6)*(.8 + .2*life);
+      // turbulence rising through the flame, warped so it curls and tears
+      vec2 q = vec2(x*4. + seed, y*2.6 - T*3.2);
+      vec2 w2 = vec2(fbm(q*1.3 + vec2(0., -T*.7)), fbm(q*1.3 + vec2(4.2, 1.7 - T)));
+      float turb = fbm(q*1.7 + w2*1.9);
+      float d = abs(x)/max(wdt, 1e-3);
+      float dens = (1. - d)*1.35 + (turb - .5)*2.4*(.3 + y*1.15) - y*y*(1.25 - life*.45);
+      // near the top it splits into separate licking tongues
+      float lanes = .5 + .5*cos((x*6.5 + (turb - .5)*3.2 + seed)*3.14159);
+      dens -= (1. - lanes)*smoothstep(.25, .85, y)*.7;
+      float f = smoothstep(0., .3, dens)*smoothstep(0., .08, y);
+      // colour by heat: white-yellow core, orange body, red torn edges
+      float heat = clamp(dens*.85 - y*.3 + .12, 0., 1.);
+      vec3 c = mix(vec3(.45,.03,0.), vec3(1.,.26,.02), smoothstep(.0, .3, heat));
+      c = mix(c, vec3(1.,.56,.12), smoothstep(.3, .6, heat));
+      c = mix(c, vec3(1.,.88,.6), smoothstep(.65, .95, heat));
+      c += vec3(.08,.16,.5)*smoothstep(.12, 0., y)*(1. - d)*.6;          // a faint blue at the roots
+      gl_FragColor = vec4(c*f*amt*.5, 1.);
     }`,
 });
 /* each tongue is a ribbon laid along a spiral round the pot (rebuilt every
@@ -957,7 +961,7 @@ const N = 72, RIM = 16, INNER = 64, FIL = 8, FLOORN = 10;
 const P = 1 + N + RIM + INNER + FIL + FLOORN;
 const K = 160;
 const FOOT = .035, TMIN = .06;
-const pot = { R: new Float32Array(N), H: 1.3, T: .45, F: .3, depth: 0, open: 0, dome: .6, wob: 1, irr: 1, V0: 0, lump: 0 };
+const pot = { R: new Float32Array(N), H: 1.3, T: .45, F: .3, depth: 0, open: 0, dome: .6, wob: 1, irr: 1, V0: 0, lump: 0, rimWave: 1 };
 const pr = new Float32Array(P), py = new Float32Array(P), pnr = new Float32Array(P), pny = new Float32Array(P), PV = new Float32Array(P);
 const SEG = { outer0: 1, rim0: 1 + N, inner0: 1 + N + RIM, fil0: 1 + N + RIM + INNER, floor0: 1 + N + RIM + INNER + FIL };
 { // static v for each profile point: outer 1%–46%, rim to 54%, inner to 90%, fillet, floor
@@ -1045,7 +1049,8 @@ function updatePotGeometry() {
   buildProfile();
   const irr = pot.irr + .035, q = smooth(0, .25, pot.depth / Math.max(pot.H - pot.F, .01)), H = pot.H;
   for (let j = 0; j < P; j++) RIMWT[j] = (j >= SEG.rim0 && j < SEG.inner0 ? 1 : smooth(H - .35, H, py[j]) * (j < SEG.rim0 || j < SEG.inner0 + INNER * .3 ? 1 : 0)) * smooth(.5, 1, q);
-  const amp = .03 + .015 * Math.min(1, H / 3);
+  // the rim's wobble scales with its size and evens out as you work it
+  const amp = (.03 + .015 * Math.min(1, H / 3)) * pot.rimWave * clamp(pot.R[N - 1] / 1.4, .35, 1);
   for (let j = 0; j < P; j++) {
     const r0 = pr[j], y = py[j], nr = pnr[j], ny = pny[j], wt = RIMWT[j] * amp;
     for (let k = 0; k <= K; k++) {
@@ -1054,9 +1059,9 @@ function updatePotGeometry() {
       posA[o] = r * SIN[k]; posA[o + 1] = y + wt * RIMW[k]; posA[o + 2] = r * COS[k];
       if (pot.lump > .005) {
         const cy = H * .3, px = posA[o], py_ = posA[o + 1] - cy, pz = posA[o + 2], L = Math.hypot(px, py_, pz) || 1;
-        const f = 1 + pot.lump * lumpAt(px / L, py_ / L, pz / L) * Math.min(1, (posA[o + 1] + .05) / .4);
+        const f = 1 + pot.lump * lumpAt(px / L, py_ / L, pz / L) * Math.min(1, (posA[o + 1] + .05) / .4) * (1 - .55 * Math.max(0, py_ / L));
         const hy = Math.max(0, posA[o + 1]) / H;
-        posA[o] = px * f + pot.lump * .16 * hy * hy; posA[o + 1] = cy + py_ * f; posA[o + 2] = pz * f + pot.lump * .07 * hy;
+        posA[o] = px * f + pot.lump * .06 * hy * hy; posA[o + 1] = cy + py_ * f; posA[o + 2] = pz * f + pot.lump * .03 * hy;
       }
       nrmA[o] = nr * SIN[k]; nrmA[o + 1] = ny; nrmA[o + 2] = nr * COS[k];
     }
@@ -1153,7 +1158,7 @@ potMat.onBeforeCompile = sh => {
 vec2 dHdxy_fwd()`)
     .replace(/texture2D\( bumpMap, (vBumpMapUv[^)]*)\)\.x/g, 'grainH( $1 )')
     .replace('#include <common>', '#include <common>\n' + noise)
-    .replace('#include <map_fragment>', '#include <map_fragment>\n\t{ float ga = texture2D(bumpMap, vMapUv).z; diffuseColor.rgb *= 1. + (grainN(vMapUv*.12) - .5) * .06 * ga; float sk = streakN(vMapUv); diffuseColor.rgb *= 1. + (sk - .5) * .1 * wetMask(vMapUv) * min(1., ga * 3.); \n  // iron specks like a speckled stoneware glaze: two sizes in loose clusters,\n  // each dark spot soft-edged with a warm halo where it bleeds into the glaze,\n  // the odd pale fleck, and fewer where the glaze pools thick\n  float spA = texture2D(bumpMap, vMapUv).a;\n  if (spA > .01) {\n    float cl = gNoise(vMapUv * vec2(26., 19.)) * .7 + gNoise(vMapUv * vec2(70., 50.)) * .3;\n    vec3 col = diffuseColor.rgb;\n    for (int L = 0; L < 2; L++) {\n      vec2 F = L == 0 ? vec2(260., 185.) : vec2(720., 510.);\n      float dens = L == 0 ? .035 : .07, rad = L == 0 ? .2 : .26;\n      vec2 sp = vMapUv * F, ip = floor(sp), fp = fract(sp);\n      float fade = clamp(1.5 - fwidth(sp.x) * 3., 0., 1.);\n      float h = gHash(ip + float(L) * 17.);\n      if (h > 1. - dens * (.2 + 1.8 * cl)) {\n        vec2 c = .25 + .5 * vec2(gHash(ip + 3.1), gHash(ip + 7.7));\n        float r = rad * (.45 + .9 * gHash(ip + 1.3));\n        float d = length((fp - c) * vec2(1., 1. + .3 * (gHash(ip + 5.5) - .5))) / r;\n        float dark = smoothstep(1., .45, d), halo = smoothstep(2.6, 1., d) * (1. - dark);\n        float pale = step(.88, gHash(ip + 9.2));\n        col = mix(col, col * vec3(.8, .68, .55), halo * .5 * spA * fade * (1. - pale));\n        col = mix(col, mix(vec3(.19, .11, .05), vec3(.9, .86, .78), pale), dark * spA * fade * mix(.95, .7, pale));\n      }\n    }\n    diffuseColor.rgb = col;\n  } }')
+    .replace('#include <map_fragment>', '#include <map_fragment>\n\t{ float ga = texture2D(bumpMap, vMapUv).z; diffuseColor.rgb *= 1. + (grainN(vMapUv*.12) - .5) * .06 * ga; float sk = streakN(vMapUv); diffuseColor.rgb *= 1. + (sk - .5) * .1 * wetMask(vMapUv) * min(1., ga * 3.); \n  // iron specks like a speckled stoneware glaze: two sizes in loose clusters,\n  // each dark spot soft-edged with a warm halo where it bleeds into the glaze,\n  // the odd pale fleck, and fewer where the glaze pools thick\n  float spA = texture2D(bumpMap, vMapUv).a;\n  if (spA > .01) {\n    float cl = gNoise(vMapUv * vec2(26., 19.)) * .7 + gNoise(vMapUv * vec2(70., 50.)) * .3;\n    vec3 col = diffuseColor.rgb;\n    for (int L = 0; L < 2; L++) {\n      vec2 F = L == 0 ? vec2(260., 185.) : vec2(720., 510.);\n      float dens = L == 0 ? .035 : .07, rad = L == 0 ? .2 : .26;\n      vec2 sp = vMapUv * F, ip = floor(sp), fp = fract(sp);\n      float fade = clamp(1.5 - fwidth(sp.x) * 3., 0., 1.);\n      float h = gHash(ip + float(L) * 17.);\n      if (h > 1. - dens * (.2 + 1.8 * cl)) {\n        vec2 c = .25 + .5 * vec2(gHash(ip + 3.1), gHash(ip + 7.7));\n        float r = rad * (.45 + .9 * gHash(ip + 1.3));\n        float d = length((fp - c) * vec2(1., 1. + .3 * (gHash(ip + 5.5) - .5))) / r;\n        float dark = smoothstep(1., .45, d), halo = smoothstep(2.6, 1., d) * (1. - dark);\n        float pale = step(.88, gHash(ip + 9.2));\n        col = mix(col, col * vec3(.8, .68, .55), halo * .5 * spA * fade * (1. - pale));\n        col = mix(col, mix(vec3(.19, .11, .05), vec3(.9, .86, .78), pale), dark * spA * fade * mix(.95, .7, pale));\n      }\n    }\n    diffuseColor.rgb = col;\n  }\n  // frosty, frothy feathering where two glazes meet, fine enough to stay crisp\n  float fA = texture2D(clearcoatMap, vMapUv).a;\n  if (fA > .01) {\n    vec2 q = vMapUv * vec2(760., 540.);\n    float n = gNoise(q) * .45 + gNoise(q * .37 + 5.) * .35 + gNoise(vMapUv * vec2(160., 110.)) * .2;\n    float fade = clamp(1.6 - fwidth(q.x) * 1.2, 0., 1.);\n    float froth = mix(.4, smoothstep(.36, .8, n + (fA - .5) * .4), fade);\n    vec3 pale = mix(diffuseColor.rgb, vec3(.93, .91, .94), .55);\n    diffuseColor.rgb = mix(diffuseColor.rgb, pale, froth * fA * .75);\n  } }')
     // hardening: a warm glow band sweeps up the outside and the inside as the clay sets
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t{ float hv = vMapUv.y < .5 ? vMapUv.y / .46 : (1. - vMapUv.y) / .46; hv += (gNoise(vec2(vMapUv.x*14., hv*6.)) - .5) * .06; float gl = exp(-pow((hv - hardF) / .085, 2.)); totalEmissiveRadiance += vec3(1., .66, .38) * gl * 1.4 * step(-.5, hardF); }')
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t{ float sk = streakN(vMapUv); roughnessFactor = mix(roughnessFactor, roughnessFactor * (.55 + .9 * (1. - smoothstep(.45, .75, sk))), wetMask(vMapUv)); }');
@@ -1233,8 +1238,12 @@ function ring(u, v, rad, g, amount) {
     const a = a0 + k / n * TAU + (rnd() - .5) * .7, d = rad * (1.35 + rnd() * 1.1), rr0 = rad * (.08 + rnd() * .16);
     const j = clamp(Math.round(v * SH - .5), 0, SH - 1), colW = TAU * Math.max(rowR[j], .02);
     const du = Math.cos(a) * d / colW, dv = Math.sin(a) * d / (rowDs[j] * SH);
-    if (v + dv > .02 && v + dv < .46) dab(u + du, v + dv, Math.max(rr0, 1.2 * rowDs[j]), g, amount * 1.1, false);
+    if (v + dv > .02 && v + dv < .46) dab(u + du, v + dv, Math.max(rr0, 1.2 * rowDs[j]), g, amount * .9, false);
   }
+}
+function kiss(u, v, rad, g, amount) {
+  dab(u, v, rad * .85, g, amount * .55, false);
+  dab(u, v, rad, g, amount * .45, true);
 }
 function wipe(u, v, rad, k) {
   const jc = clamp(Math.round(v * SH - .5), 0, SH - 1), j0 = v * SH - .5, span = Math.ceil(rad / rowDs[jc]) + 1;
@@ -1340,7 +1349,7 @@ function compose() {
       const slip = wet * (smooth(.1, -.6, ridge) * .18 + smooth(.55, .8, nStreak[c] * .6 + nBlot[c] * .4) * .35) * (1 - fz);
       br = lerp(br, br * 1.22 + .05, slip); bg = lerp(bg, bg * 1.2 + .045, slip); bb = lerp(bb, bb * 1.16 + .04, slip);
       let rough = lerp(.58, lerp(.97, .85, fz), dryness), coat = wet * (.22 + .2 * slip), ccr = .38, bump = .5 + ridge * (.16 - .04 * dryness), grain = lerp(.35, .22, dryness) * (1 - .3 * fz) * (1 - .85 * smoothRow[j]);
-      let R = br, Gc = bg, B = bb;
+      let R = br, Gc = bg, B = bb, frostV = 0;
       const t = tot[c];
       if (t > .004) {
         const inv = 1 / t, base = c * G;
@@ -1353,7 +1362,7 @@ function compose() {
         let grough = lerp(rough, lerp(.93, .3, w), cover), gcoat = lerp(coat, w * .85, cover), gccr = lerp(ccr, .12, cover);
         let gbump = .5 + ridge * .28 * (1 - cover * .4) + Math.min(t, 2) * .2, ggr = lerp(grain, .14, cover);
         if (fz > 0) {
-          fired(c, t, inv, base, ridge, fr, fg, fb, sp, cl);
+          fired(c, t, inv, base, ridge, fr, fg, fb, sp, cl); frostV = _f.frost * fz;
           gr = lerp(gr, _c[0], fz); gg = lerp(gg, _c[1], fz); gb = lerp(gb, _c[2], fz);
           grough = lerp(grough, _f.rough, fz); gcoat = lerp(gcoat, _f.coat, fz); gccr = lerp(gccr, .1, fz);
           gbump = lerp(gbump, _f.bump, fz); ggr = lerp(ggr, .03, fz * cover);
@@ -1378,7 +1387,7 @@ function compose() {
       }
       colData[o] = clamp(R, 0, 1) * 255; colData[o + 1] = clamp(Gc, 0, 1) * 255; colData[o + 2] = clamp(B, 0, 1) * 255; colData[o + 3] = 255;
       surfData[o] = clamp(bump, 0, 1) * 255; surfData[o + 1] = clamp(rough, 0, 1) * 255; surfData[o + 2] = clamp(grain, 0, 1) * 255; surfData[o + 3] = 255 * clamp(fz * smooth(.02, .3, tot[c]) * (1 - .65 * smooth(.8, 1.7, tot[c])), 0, 1);
-      coatData[o] = clamp(coat, 0, 1) * 255; coatData[o + 1] = clamp(ccr, 0, 1) * 255; coatData[o + 3] = 255;
+      coatData[o] = clamp(coat, 0, 1) * 255; coatData[o + 1] = clamp(ccr, 0, 1) * 255; coatData[o + 3] = 255 * clamp(frostV, 0, 1);
     }
   }
   colTex.needsUpdate = surfTex.needsUpdate = coatTex.needsUpdate = true;
@@ -1387,7 +1396,7 @@ function compose() {
 /* fired glaze: thin where it breaks over ridges and rims, deep where it
    pools, streaked, crystalline, opalescent where two glazes overlap, and
    see-through to the clay where the glaze is transparent */
-const _f = { rough: 0, coat: 0, bump: 0 };
+const _f = { rough: 0, coat: 0, bump: 0, frost: 0 };
 function fired(c, t, inv, base, ridge, br, bg, bb, sp, cl) {
   const j = (c / SW) | 0, v = (j + .5) / SH;
   const rimB = smooth(.4, .455, v) * smooth(.59, .54, v);      // glaze thins as it breaks over the rim
@@ -1409,7 +1418,7 @@ function fired(c, t, inv, base, ridge, br, bg, bb, sp, cl) {
   }
   const m = 1 - maxf;
   if (m > .1) {   // overlap: milky, opalescent streaks where glazes mingle
-    const o = smooth(.1, .45, m) * (.35 + .9 * smooth(.35, .75, st2)) * .75;
+    const o = smooth(.1, .45, m) * (.35 + .9 * smooth(.35, .75, st2)) * .35;
     const lum = .3 * r + .59 * g + .11 * b;
     r = lerp(r, r * .45 + .5 * (.55 + lum * .6), o); g = lerp(g, g * .45 + .6 * (.55 + lum * .6), o); b = lerp(b, b * .45 + .78 * (.55 + lum * .6), o);
   }
@@ -1418,6 +1427,8 @@ function fired(c, t, inv, base, ridge, br, bg, bb, sp, cl) {
     cr /= cry; cg /= cry; cb /= cry;
     const k = crystF[c] * cry * smooth(.4, 1, te) * .85; r = lerp(r, cr, k); g = lerp(g, cg, k); b = lerp(b, cb, k);
   }
+  // fired glaze comes out of the kiln far more vivid than its chalky raw coat
+  { const l = .3 * r + .59 * g + .11 * b, k = 1 + .22 * Math.min(1, gl / Math.max(maxf, .3)); r = clamp(l + (r - l) * k, 0, 1); g = clamp(l + (g - l) * k, 0, 1); b = clamp(l + (b - l) * k, 0, 1); }
   // where the glaze breaks thin on the rim it goes amber, like iron in the clay coming through
   if (rimB > 0) { const k = rimB * .7 * (1 - smooth(.6, 1.6, t)); r = lerp(r, .4, k); g = lerp(g, .24, k); b = lerp(b, .12, k); }
   // the throwing lines show through as darker breaks where the glaze runs thin over them
@@ -1432,6 +1443,14 @@ function fired(c, t, inv, base, ridge, br, bg, bb, sp, cl) {
   r = lerp(br, r * pool, cover); g = lerp(bg, g * pool, cover); b = lerp(bb, b * pool, cover);
   if (sp > 0 && cl.speck > .3) { const k = sp * .8 * (1 - .4 * op); r = lerp(r, cl.speckC[0] * .8, k); g = lerp(g, cl.speckC[1] * .7, k); b = lerp(b, cl.speckC[2] * .6, k); }
   _c[0] = r; _c[1] = g; _c[2] = b;
+  // where one glaze meets another the boundary goes frosty: drawn fine in the shader
+  // only along the edge where one layer stops over another: compare the mix of
+  // glazes a few rows above and below
+  let edge = 0;
+  { const up = j + 4 < SH ? c + 4 * SW : c, dn = j - 4 >= 0 ? c - 4 * SW : c, tu = tot[up], td = tot[dn];
+    if (tu > .02 && td > .02) for (let k = 0; k < G; k++) { const f = amt[base + k] * inv; edge += Math.abs(f - amt[up * G + k] / tu) + Math.abs(f - amt[dn * G + k] / td); }
+    edge *= .5; }
+  _f.frost = smooth(.12, .5, edge) * cover * (.55 + .45 * smooth(.3, .7, st2));
   _f.rough = lerp(.8, Math.max(ro, .14), cover); _f.coat = gl * cover; _f.bump = .5 + ridge * .28 * (1 - cover * .75) + Math.min(t, 2) * .16;
 }
 function clearGlaze() { amt.fill(0); tot.fill(0); mob.fill(0); wetG.fill(0); glazeLive = false; texDirty = true; }
@@ -1682,14 +1701,19 @@ bubbles.frustumCulled = false; bubbles.count = 0; bubbles.renderOrder = 2; scene
 const blist = [];
 function updateBubbles(dt) {
   for (let i = blist.length - 1; i >= 0; i--) {
-    const b = blist[i]; b.t += dt / b.dur; const k = Math.min(1, b.t);
-    b.p.lerpVectors(b.from, b.to, ease.out(k)); b.p.y += Math.sin(k * Math.PI) * .25 + Math.sin(time * 3 + b.ph) * .02;
-    b.s = b.r * (.4 + .6 * ease.out(Math.min(1, b.t * 2.5))) * (1 + .12 * smooth(.9, 1, k));
-    if (k >= 1) { b.pop(); blist.splice(i, 1); }
+    const b = blist[i]; b.t += dt / b.dur; const k = clamp(b.t, 0, 1);
+    // drifts in on a soft wobbly path, slows as it arrives, squishes and pops
+    const e = ease.inOut(k);
+    b.p.lerpVectors(b.from, b.to, e);
+    const wig = Math.sin(k * Math.PI) * b.wob;
+    b.p.addScaledVector(b.side, Math.sin(time * 2.6 + b.ph) * wig); b.p.y += Math.sin(k * Math.PI) * .35 + Math.sin(time * 3.3 + b.ph) * wig * .5;
+    b.s = b.t < 0 ? 0 : b.r * (.3 + .7 * ease.out(Math.min(1, b.t * 3)));
+    b.squish = smooth(.88, 1, k);
+    if (b.t >= 1) { b.pop(); blist.splice(i, 1); }
   }
   for (let i = 0; i < blist.length; i++) {
-    const b = blist[i], w = 1 + Math.sin(time * 7 + b.ph) * .05 + Math.sin(time * 13 + b.ph * 2) * .025;
-    _s3.set(b.s * w, b.s / w, b.s * w); _m4.compose(b.p, _q, _s3); bubbles.setMatrixAt(i, _m4); bubbles.setColorAt(i, b.col);
+    const b = blist[i], w = 1 + Math.sin(time * 5 + b.ph) * .06 + Math.sin(time * 11 + b.ph * 2) * .03, sq = 1 + (b.squish || 0) * .35;
+    _s3.set(b.s * w * sq, b.s / w / sq, b.s * w * sq); _m4.compose(b.p, _q, _s3); bubbles.setMatrixAt(i, _m4); bubbles.setColorAt(i, b.col);
   }
   bubbleMat.uniforms.time.value = time;
   bubbles.count = blist.length; bubbles.instanceMatrix.needsUpdate = true; bubbles.instanceColor.needsUpdate = true;
@@ -1838,19 +1862,23 @@ window.paintDesign = paintDesign;
 
 /* dip line */
 /* while the ring is dragged, the band that will be dipped shows as raw glaze */
-const dipPrevMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .75, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
-const dipPrev = new THREE.Mesh(new THREE.BufferGeometry(), dipPrevMat); dipPrev.visible = false; dipPrev.renderOrder = 1;
+// the dip preview is the pot's own surface, puffed out a touch and cut off at
+// the ring, so it covers every bump and wobble exactly as the glaze will
+const dipClip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const dipPrevMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .75, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, clippingPlanes: [dipClip] });
+dipPrevMat.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\ttransformed += objectNormal * .018;'); };
+renderer.localClippingEnabled = true;
+const dipPrev = new THREE.Mesh(potGeo, dipPrevMat); dipPrev.visible = false; dipPrev.renderOrder = 1; dipPrev.frustumCulled = false;
 let dipPrevY = -1;
+const _dw = new THREE.Vector3();
 function updateDipPreview(y) {
-  if (Math.abs(y - dipPrevY) < .005 && dipPrev.visible) return; dipPrevY = y;
-  const pts = [], top = pot.H, n = 28;
-  for (let k = 0; k <= n; k++) { const yy = lerp(y, top, k / n); pts.push(new THREE.Vector2(Rat(Math.min(yy, top)) + .012, yy)); }
-  pts.push(new THREE.Vector2(Rat(top) - .05, top + .01));
-  dipPrev.geometry.dispose(); dipPrev.geometry = new THREE.LatheGeometry(pts, 96);
+  dipPrevY = y;
+  dipPrev.updateWorldMatrix(true, false); _dw.set(0, y, 0).applyMatrix4(dipPrev.matrixWorld);
+  dipClip.constant = -_dw.y;                                       // keep everything above the ring
 }
 const dipLine = new THREE.Mesh(new THREE.TorusGeometry(1, .025, 8, 128).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .8, depthWrite: false }));
 dipLine.visible = false; scene.add(dipLine);
-spinner.add(dipPrev);
+wob.add(dipPrev);
 
 /* =============================================================================
    STAGES
@@ -1870,7 +1898,7 @@ function setStage(s) {
 }
 
 function resetPot() {
-  pot.T = .45; pot.F = .3; pot.depth = 0; pot.open = 0; pot.wob = 0; pot.irr = .24; pot.lump = 1;
+  pot.T = .45; pot.F = .3; pot.depth = 0; pot.open = 0; pot.wob = 0; pot.irr = .2; pot.lump = 1; pot.rimWave = 1;
   moundProfile(0);
   for (let j = 0; j < SH; j++) ridgeAmp[j] = .08 + .1 * vnoise(j * .05, 8, 1); smoothRow.fill(0);
   clearGlaze(); clearDeco(); look.wet = 1; look.bisque = 0; look.fired = 0; look.clay = CLAYS[0];
@@ -1884,10 +1912,10 @@ function moundProfile(c) {
   const up = Math.max(c, 0);
   // a freshly slapped-down ball: low, wide and gently domed, a little
   // flared where it squashed onto the head; centring cones it up taller
-  pot.H = .78 * (1 + 1.1 * up);
+  pot.H = .82 * (1 + 1.1 * up);
   const sc = 1 / Math.sqrt(1 + 1.1 * up);
-  for (let i = 0; i < N; i++) { const h = i / (N - 1); pot.R[i] = 1.5 * sc * (1 - .1 * h * h) * (1 + .05 * Math.exp(-h * 9)); }
-  pot.dome = .8 * sc;
+  for (let i = 0; i < N; i++) { const h = i / (N - 1); pot.R[i] = 1.55 * sc * (1 - .06 * h * h) * (1 + .05 * Math.exp(-h * 9)); }
+  pot.dome = .55 * sc;
 }
 
 function useStudio() {
@@ -1985,34 +2013,39 @@ const UPDATE = {
   },
 };
 
-/* ---------- opening: press into the top of the lump ---------- */
+/* ---------- opening: press into the top of the lump. The clay moulds from
+   the shape it has, exactly as far as you press, with nothing automatic; let
+   go once there's a hollow and you're shaping ---------- */
 function openStep(dt) {
   const k0 = S.k;
-  if (input.down && !S.done) {
+  if (input.down) {
     const p = potPlanePoint(input.x, input.y);
-    if (p && Math.abs(p.x) < pot.R[N - 1] + 1) { S.interacted = true; const top = S.H0 + S.dome0; S.depthT = Math.max(S.depthT, clamp((top - p.y) / (top - pot.F - .3), 0, 1)); }
+    if (p && Math.abs(p.x) < pot.R[N - 1] + 1) { S.interacted = true; S.pressing = true; const top = S.H0 + S.dome0; S.depthT = Math.max(S.depthT, clamp((top - p.y) / (top - pot.F - .3), 0, 1)); }
   }
-  if (!S.done) S.k = Math.min(S.depthT, damp(S.k, S.depthT, 3.2, dt));
+  S.k = damp(S.k, S.depthT, 10, dt);                              // follows the finger closely, never runs ahead
   applyOpen(S.k);
-  pot.irr = lerp(.24, .08, smooth(0, .7, S.k)); pot.lump = 1 - smooth(0, .75, S.k);
   const dk = S.k - k0;
   sfx.squelch(clamp(dk * 40, 0, 1), 400 + S.k * 500);
-  if (S.k > .9 && !S.done) {
-    S.done = true; sfx.squelch(0); sfx.chime(2); buzz([20, 40, 20]);
-    const from = S.k;
-    tween(.6, k => applyOpen(lerp(from, 1, k)), () => {
+  if (!input.down && S.pressing) {
+    S.pressing = false;
+    if (S.k > .3) {                                                // a hollow: carry on shaping from exactly this shape
+      sfx.squelch(0); buzz(15);
       pot.V0 = volume(pot.T); S.phase = 'shape'; S.mode = null; S.ridgeT = 0; S.interacted = false; stageT = 0;
       frame(pot.H * .5 + .1, pot.H + 1.6, maxR() * 2 + 1.8, .38, 0);
-    });
+    }
   }
 }
 function applyOpen(k) {
-  pot.H = lerp(S.H0, 1.65, k);
-  pot.dome = lerp(S.dome0, .3, k);
-  pot.T = lerp(.52, .42, k);
+  // the top flattens into a rim as the hollow goes in; the outside keeps its own
+  // shape and its lumps, which only even out slowly as you press
+  const f = smooth(0, .8, k);
+  pot.dome = lerp(S.dome0, .28, f);
+  pot.H = S.H0 + (S.dome0 - pot.dome) * .75;
+  pot.T = lerp(.5, .44, k);
   pot.depth = clamp(k * 1.06, 0, 1) * (pot.H - pot.F);
   pot.open = smooth(0, .55, k);
-  for (let i = 0; i < N; i++) { const h = i / (N - 1); const cyl = 1.12 * (1 - .05 * h) + .06 * Math.exp(-h * 12); pot.R[i] = lerp(S.R0[i], cyl, smooth(0, 1, k)); }
+  for (let i = 0; i < N; i++) pot.R[i] = S.R0[i] * (1 - .04 * f);
+  pot.irr = lerp(.2, .13, f); pot.lump = 1 - .55 * f;
   geoDirty = true;
 }
 
@@ -2020,6 +2053,7 @@ function applyOpen(k) {
 const prevR = new Float32Array(N);
 function shapeStep(dt) {
   pot.irr = damp(pot.irr, .08, .3, dt);
+  if (input.down && S.mode) pot.lump = damp(pot.lump, 0, 1.6, dt); else pot.lump = damp(pot.lump, 0, .15, dt);
   if (!input.down || !S.mode) { sfx.squelch(0); return; }
   const p = potPlanePoint(input.x, input.y); if (!p) return;
   prevR.set(pot.R); const prevH = pot.H, prevT = pot.T;
@@ -2067,6 +2101,11 @@ function shapeStep(dt) {
   // pressing in or out leaves throwing rings; a light touch that barely moves
   // the clay smooths that band instead, like a rib or a sponge
   const press = clamp(Math.abs(S.pull) * 6 + moved * 8, 0, 1);
+  if (S.mode === 'rim') {
+    // working the rim trues it up; a light touch polishes it smooth
+    pot.rimWave = damp(pot.rimWave, press > .35 ? .12 : 0, press > .35 ? 1.5 : 4, dt);
+    for (let it = 0; it < 2; it++) for (let i = N - 12; i < N - 1; i++) R[i] += .25 * (R[i - 1] + R[i + 1] - 2 * R[i]);
+  }
   for (let j = Math.max(0, Math.floor(vRow - 12)); j < Math.min(SH, vRow + 12); j++) {
     const w = Math.exp(-(((j - vRow) / 6) ** 2));
     if (press > .35) { ridgeAmp[j] = Math.min(1.1, ridgeAmp[j] + dt * .5 * w * press); smoothRow[j] = Math.max(0, smoothRow[j] - dt * .4 * w); }
@@ -2088,7 +2127,7 @@ function shapeDown() {
 function glazeDown() {
   if (GS.tool === 'dip') { GS.used.dip = true; S.interacted = true; const p = potPlanePoint(input.x, input.y); if (p && !GS.sweep) { GS.dipY = clamp(p.y, .01, pot.H + .1); dipLine.visible = true; } return; }
   const h = rayPot(input.x, input.y);
-  if (h) { GS.active = true; GS.last = h; GS.bubT = 0; GS.used[GS.tool] = true; S.interacted = true; if (GS.tool === 'bubbles') for (let i = 0; i < 5; i++) blowBubble(); }
+  if (h) { GS.active = true; GS.last = h; GS.bubT = 0; GS.used[GS.tool] = true; S.interacted = true; if (GS.tool === 'bubbles') for (let i = 0; i < 4; i++) blowBubble(i * .07); }
   else GS.spinning = true;
 }
 function glazeUp() {
@@ -2109,30 +2148,31 @@ function coatRow(j, g, jl) {
   for (let i = 0; i < SW; i++) {
     const c = j * SW + i;
     let a = .55 * (.88 + .24 * nBlot[c]), m = 0;
-    if (nearLine) m = (.05 + .8 * Math.pow(nStreak2[c], 5) * 4) * (1 - (j - jl) / 5);
+    if (nearLine) m = (.02 + .7 * Math.pow(nStreak2[c], 7) * 4) * (1 - (j - jl) / 5);
     if (v > .93) m += .25;
     depositCell(c, g, a, m);
   }
 }
-function blowBubble() {
+function blowBubble(delay = 0) {
   const h = GS.last; if (!h) return;
   const g = GS.g, col = new THREE.Color().setRGB(...mix3(GLAZES[g].rawC, [1, 1, 1], .35), THREE.SRGBColorSpace);
   const to = h.point.clone(), toCam = camera.position.clone().sub(to).normalize();
-  const from = to.clone().addScaledVector(toCam, rr(1, 1.8)).add(new THREE.Vector3(rr(-.4, .4), rr(-.5, -.1), rr(-.4, .4)));
-  const r = rr(.05, .17), uu = h.u + rr(-.05, .05), vv = clamp(h.v + rr(-.06, .06), .02, .45);
-  to.addScaledVector(toCam, r * .6);
+  const from = to.clone().addScaledVector(toCam, rr(1.2, 2)).add(new THREE.Vector3(rr(-.6, .6), rr(-.7, -.2), rr(-.6, .6)));
+  const r = rr(.04, .11), uu = h.u + rr(-.06, .06), vv = clamp(h.v + rr(-.07, .07), .02, .45);
+  to.addScaledVector(toCam, r * .5);
   if (blist.length >= BMAX) return;
-  blist.push({ from, to, p: from.clone(), t: 0, dur: rr(.28, .5), r, s: 0, ph: rnd() * 9, col, pop: () => {
-    ring(uu, vv, r * rr(.75, 1), g, rr(.55, .9)); texDirty = true; sfx.pop(r * 8);
-    // a quick spray of tiny droplets that bursts outward and vanishes, not drops falling
-    for (let i = 0; i < 14; i++) { const a = i / 14 * TAU + rr(-.2, .2), sp = rr(1.2, 2.6); spawn({ x: to.x, y: to.y, z: to.z, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * .8, vz: rr(-.6, .6), s: rr(.006, .012), c: GLAZES[g].rawC, g: .08, life: rr(.14, .24) }); }
+  const side = new THREE.Vector3().crossVectors(toCam, new THREE.Vector3(0, 1, 0)).normalize();
+  blist.push({ from, to, p: from.clone(), t: -delay, dur: rr(.9, 1.5), r, s: 0, ph: rnd() * 9, col, side, wob: rr(.12, .3), toCam, pop: () => {
+    // a little kiss of glaze: a soft translucent print with a faint ring
+    kiss(uu, vv, r * rr(.9, 1.2), g, rr(.16, .26)); texDirty = true; sfx.pop(r * 5);
+    for (let i = 0, n = 2 + (rnd() * 3 | 0); i < n; i++) { const a = rnd() * TAU, sp = rr(.25, .6); spawn({ x: to.x, y: to.y, z: to.z, vx: Math.cos(a) * sp + toCam.x * .4, vy: Math.sin(a) * sp * .6 + .3, vz: rr(-.2, .2) + toCam.z * .4, s: rr(.004, .008), c: GLAZES[g].rawC, g: .05, life: rr(.3, .5) }); }
   } });
 }
 function glazeStep(dt) {
   if (!GS.spinning && !designBusy && wheelTarget !== .25) wheelTarget = .9;
   if (GS.dipY != null && input.down) {
     const p = potPlanePoint(input.x, input.y); if (p) GS.dipY = clamp(p.y, .01, pot.H + .1);
-    const r = Rat(Math.min(GS.dipY, pot.H)) + .07; dipLine.position.y = GS.dipY; dipLine.scale.set(r, 1, r);
+    const r = Rat(Math.min(GS.dipY, pot.H)) * (1 + pot.irr * .3) + .1; dipLine.position.y = GS.dipY; dipLine.scale.set(r, 1, r);
     dipLine.material.opacity = .6 + .25 * Math.sin(time * 6);
     updateDipPreview(GS.dipY); dipPrev.visible = true; dipPrevMat.opacity = damp(dipPrevMat.opacity, .82, 12, dt);
   }
@@ -2153,7 +2193,7 @@ function glazeStep(dt) {
       for (let s = 1; s <= steps; s++) { const k = s / steps; splat((GS.last.u + du * k + 1) % 1, GS.last.v + dv * k, .09, g, (.9 * dt + .02) / steps * 3, 0); }
       sfx.brush(clamp(.3 + Math.hypot(du, dv) / Math.max(dt, .001) * .5, 0, 1));
     } else if (GS.tool === 'bubbles' && h) {
-      GS.bubT += dt; if (GS.bubT > .1) { GS.bubT = 0; blowBubble(); blowBubble(); sfx.blow(); }
+      GS.bubT += dt; if (GS.bubT > .14) { GS.bubT = 0; blowBubble(); blowBubble(.06); sfx.blow(); }
     }
     if (h) GS.last = h;
   } else if (stage === 'glaze') { sfx.squelch(0); if (!GS.revealing) sfx.brush(0); }
@@ -2391,7 +2431,7 @@ window.__clay = {
   rig, camera, surfData, tot, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
   jump(to = 'glaze', H = 2.6, bulge = .45) {
     setStage('throw'); tweens.length = 0;
-    pot.H = H; pot.T = .2; pot.F = .3; pot.open = 1; pot.dome = .3; pot.wob = 0; pot.irr = .08; pot.lump = 0; pot.depth = pot.H - pot.F;
+    pot.H = H; pot.T = .2; pot.F = .3; pot.open = 1; pot.dome = .3; pot.wob = 0; pot.irr = .08; pot.lump = 0; pot.rimWave = .35; pot.depth = pot.H - pot.F;
     for (let i = 0; i < N; i++) { const h = i / (N - 1); pot.R[i] = .95 + bulge * Math.sin(Math.PI * Math.min(1, h * 1.1)) * (1 - h * .3) + (h > .88 ? (h - .88) * 1.5 : 0); }
     pot.V0 = volume(pot.T); look.wet = 0; look.bisque = 1; geoDirty = true; texDirty = true; updatePotGeometry(); computeRowGeom();
     for (let j = 0; j < SH; j++) ridgeAmp[j] = .35 + .3 * vnoise(j * .07, 3, 2); smoothRow.fill(0);
