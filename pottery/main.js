@@ -853,33 +853,33 @@ const flameMat = new THREE.ShaderMaterial({
       // thin bright folds of the burning sheet, licking upward and curling
       float r1 = 1. - abs(2.*n(qw*vec2(3.4, 1.3) + vec2(0., -T*1.6)) - 1.);
       float r2 = 1. - abs(2.*n(qw*vec2(6.5, 2.4) + vec2(5., -T*2.6)) - 1.);
-      float fil = pow(r1, 7.)*.9 + pow(r2, 10.)*.55;
-      float body = smoothstep(-.05, .5, dens);
+      float fil = pow(1. - abs(2.*n(qw*vec2(1.6, .7) + vec2(2., -T*1.2)) - 1.), 5.)*.35;   // only the odd broad fold
+      float body = smoothstep(.0, .6, dens);
       // the outline glows where the sheet turns edge-on, broken up so it never reads as a stroke
       float edge = exp(-pow((dens - .02)/.14, 2.))*smoothstep(.45, .85, n(qw*vec2(3., 1.6) + 9.));
       float inside = smoothstep(-.12, .25, dens);
-      float f = (body*.3 + fil*inside*1.05 + edge*.2)*smoothstep(0., .06, y)*smoothstep(.5, .28, abs(uv.x - .5))*smoothstep(1., .7, y);
+      float f = (body*.95 + fil*inside*.6 + edge*.1)*smoothstep(0., .06, y)*smoothstep(.5, .28, abs(uv.x - .5))*smoothstep(1., .7, y);
       // colour by heat: pale gold core, amber body, red wisps at the tips
-      float heat = clamp(body*.75 + fil*inside*.45 - y*.35 + .05, 0., 1.);
+      float heat = clamp(dens*.9 - y*.3 + .1, 0., 1.);
       vec3 c = mix(vec3(.55,.06,.01), vec3(1.,.34,.05), smoothstep(.0, .3, heat));
       c = mix(c, vec3(1.,.6,.2), smoothstep(.3, .6, heat));
       c = mix(c, vec3(1.,.9,.68), smoothstep(.62, .95, heat));
       c += vec3(.1,.18,.6)*smoothstep(.14, 0., y)*(1. - d)*.7;          // blue at the roots
-      gl_FragColor = vec4(c*f*amt*.5, 1.);
+      gl_FragColor = vec4(c*f*amt*.42, 1.);
     }`,
 });
 /* each tongue is a ribbon laid along a spiral round the pot (rebuilt every
    frame), so the flames twist up and round it instead of standing straight */
 const FSEG = 60;
 const flames = [];
-for (let i = 0; i < 30; i++) {
-  const a = i / 30 * TAU + rnd() * .25;
+for (let i = 0; i < 16; i++) {
+  const a = i / 16 * TAU + rnd() * .3;
   const g = new THREE.BufferGeometry(), pos = new Float32Array((FSEG + 1) * 2 * 3), uv = new Float32Array((FSEG + 1) * 2 * 2), idx = [];
   for (let k = 0; k <= FSEG; k++) { uv[k * 4] = 0; uv[k * 4 + 1] = k / FSEG; uv[k * 4 + 2] = 1; uv[k * 4 + 3] = k / FSEG; if (k < FSEG) { const q = k * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
   const m = new THREE.Mesh(g, flameMat.clone()); m.frustumCulled = false;
   m.material.uniforms.seed.value = rnd() * 50;
-  m.userData = { a, r: 1 + rnd() * .35, w: .7 + rnd() * .7, h: 1.6 + rnd() * 2.6, ph: rnd() * 9, sp: .7 + rnd() * .8, tw: 1.4 + rnd() * 1.4 };
+  m.userData = { a, r: 1 + rnd() * .35, w: 1.2 + rnd() * .8, h: 1.6 + rnd() * 2.6, ph: rnd() * 9, sp: .7 + rnd() * .8, tw: 1.4 + rnd() * 1.4 };
   m.renderOrder = 3; m.visible = false; pit.add(m); flames.push(m);
 }
 /* shells of fire that wrap all the way round the pot: a tapered open tube
