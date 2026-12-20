@@ -11,6 +11,14 @@ Open `index.html` from any static server. The game is plain ES modules plus thre
 - `style/examples/*.png`: reference images of the design style, rendered by the built-in painter.
 - `style/render.html`: renders more examples, e.g. `style/render.html?p=a swan|red star`.
 
+## The shelf
+
+When the page runs as a Claude artifact with the `db`, `user` and `assets` capabilities, a finished pot can be put on a shared shelf (the shelf button at the end). The pot is captured as a 36-view turntable, matted onto transparency and packed into one image, plus a still for the shelf. The shelf shows the stills on oak planks, with a count at the top, likes, and sorting by recent or most liked. Opening a piece lets you turn it by dragging. The shelf uses no WebGL, and the 3D scene pauses while it is open. Data: `shelf/<user>` holds that person's pieces and `likes/<user>` the pieces they like. Everyone signed in can read both, and each person writes only their own. Outside an artifact (for example on GitHub Pages) the shelf buttons stay hidden.
+
+## Performance
+
+The renderer lowers its pixel ratio in steps of 0.25 (down to 1) when frames take longer than about 22 ms, so slower devices stay smooth. Add `?hq` to the URL to keep full resolution. Audio is suspended while the tab is hidden.
+
 ## The design box and image models
 
 Typing in the box calls `ClayDesign.generate(text)`. If an image model is connected it is asked first. If no model is connected, or the call fails or times out (45 s), the built-in procedural painter draws the design instead, so the box always works.

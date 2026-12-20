@@ -62,6 +62,9 @@ function fbm(x, y, z, o = 4) { let s = 0, a = .5, f = 1, n = 0; for (let i = 0; 
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
+/* adaptive resolution: if a device can't keep up, render fewer pixels rather than drop frames
+   (?hq pins full resolution) */
+const Q = { dpr: DPR, min: Math.min(1, DPR), adapt: !/[?&]hq/.test(location.search), t: 0, n: 0, slow: 0, warm: 3 };
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.shadowMap.enabled = true;
@@ -117,11 +120,19 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
-  bloom.setSize(w * DPR / 2, h * DPR / 2);
+  bloom.setSize(w * Q.dpr / 2, h * Q.dpr / 2);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   grade.uniforms.aspect.value = w / h;
 }
 addEventListener('resize', resize);
+function qualityTick(raw) {
+  if (!Q.adapt || document.hidden || raw > .5) return;
+  Q.t += raw; Q.n++; if (Q.t < 1.2) return;
+  const ms = Q.t / Q.n * 1000; Q.t = Q.n = 0;
+  if (Q.warm > 0) { Q.warm--; return; }
+  Q.slow = ms > 22 ? Q.slow + 1 : 0;
+  if (Q.slow >= 2 && Q.dpr > Q.min) { Q.slow = 0; Q.dpr = Math.max(Q.min, +(Q.dpr - .25).toFixed(2)); renderer.setPixelRatio(Q.dpr); composer.setPixelRatio(Q.dpr); resize(); }
+}
 
 /* environment: a lived-in room — warm walls, a daylight window to one side,
    a lamp, a pale floor — so glazes reflect a real room, not a light box */
@@ -174,6 +185,7 @@ const sfx = (() => {
     for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay); }
     return b;
   }
+  document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else ctx.resume(); });
   function init() {
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -195,15 +207,23 @@ const sfx = (() => {
       const nz = ctx.createBufferSource(); nz.buffer = brownBuf; nz.loop = true; const ng = ctx.createGain(); ng.gain.value = .18;
       o1.connect(f); o2.connect(f); nz.connect(ng); ng.connect(f); f.connect(g); g.connect(dry); o1.start(); o2.start(); nz.start();
       loops.hum = { g, o1, o2, f }; }
-    // hands gliding over spinning clay: a soft, steady, airy hiss, no wobble,
-    // no wet slaps. Its brightness rises gently with how hard you press
+    // wet hands on spinning clay: a low, slick rub with body, swelling once a
+    // turn as the clay's slight unevenness passes under the fingers, and a
+    // faint glassy sheen of water on top. Pressing harder makes it fuller
     { const src = ctx.createBufferSource(); src.buffer = brownBuf; src.loop = true;
-      const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 700; f.Q.value = .5;
-      const lfo = ctx.createOscillator(); lfo.frequency.value = .6; const lg = ctx.createGain(); lg.gain.value = 40; lfo.connect(lg); lg.connect(f.frequency);
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = .4;
+      const body = ctx.createBiquadFilter(); body.type = 'bandpass'; body.frequency.value = 520; body.Q.value = .8;
+      const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 240; low.Q.value = .7;
+      const lowG = ctx.createGain(); lowG.gain.value = .6;
+      const sheenSrc = ctx.createBufferSource(); sheenSrc.buffer = noiseBuf; sheenSrc.loop = true;
+      const sheen = ctx.createBiquadFilter(); sheen.type = 'bandpass'; sheen.frequency.value = 2600; sheen.Q.value = 1.4;
+      const sheenG = ctx.createGain(); sheenG.gain.value = .025;
+      const am = ctx.createGain(); am.gain.value = .7;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 1.45; const lg = ctx.createGain(); lg.gain.value = .3; lfo.connect(lg); lg.connect(am.gain);
       const g = ctx.createGain(); g.gain.value = 0;
-      src.connect(f); f.connect(lp); lp.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .25; g.connect(s); s.connect(wet);
-      src.start(); lfo.start(); loops.squelch = { g, f: lp, lfo }; }
+      src.connect(body); body.connect(am); src.connect(low); low.connect(lowG); lowG.connect(am);
+      sheenSrc.connect(sheen); sheen.connect(sheenG); sheenG.connect(am);
+      am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .18; g.connect(s); s.connect(wet);
+      src.start(); sheenSrc.start(); lfo.start(); loops.squelch = { g, f: body, low: lowG, lfo }; }
     // brush bristles: bright noise with a fast flutter
     { const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
       const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
@@ -232,7 +252,7 @@ const sfx = (() => {
   }
   /* recorded-sounding takes rendered with earshot (sfx/); the synth versions
      above stay as the bed and as the fallback if a file can't load */
-  const SAMPLES = { dip: 2, plunge: 1, rise: 2, drop: 3, pop: 4, swish: 3, ignite: 1, wind: 1, fire: -1, crackle: -1 };
+  const SAMPLES = { dip: 2, plunge: 1, rise: 2, drop: 3, swish: 3, ignite: 1, wind: 1, fire: -1, crackle: -1 };
   const smp = {};
   function loadSamples() {
     for (const [name, n] of Object.entries(SAMPLES)) {
@@ -258,7 +278,7 @@ const sfx = (() => {
     const g = ctx.createGain(); g.gain.value = 0; src.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .25; g.connect(s); s.connect(wet);
     src.start(0, Math.random() * src.buffer.duration); beds[name] = { g };
   }
-  let lastSwish = 0;
+  let lastSwish = 0, lastPop = 0;
   function noiseLoop(type, freq, q, out, send) {
     const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -332,7 +352,7 @@ const sfx = (() => {
     hum(speed) { if (!ctx) return; const s = clamp(speed / 7.5, 0, 1.4); set(loops.hum.g.gain, s * .07, .2); set(loops.hum.o1.frequency, 34 + s * 20, .3); set(loops.hum.o2.frequency, 68 + s * 40, .3); set(loops.hum.f.frequency, 120 + s * 120, .3); },
     squelch(a, b = 700) {
       if (!ctx) return; a = clamp(a, 0, 1);
-      set(loops.squelch.g.gain, a * .5, .12); set(loops.squelch.f.frequency, 1800 + a * 1400 + (b - 700) * .5, .2);
+      set(loops.squelch.g.gain, a * .7, .12); set(loops.squelch.f.frequency, 380 + a * 420 + (b - 700) * .25, .2); set(loops.squelch.low.gain, .4 + a * .7, .2);
     },
     pour(a) { if (!ctx) return; set(loops.pour.g.gain, a * .16, .06); set(loops.pour.f.frequency, 800 + Math.random() * 900, .05); },
     roar(a) {
@@ -375,14 +395,16 @@ const sfx = (() => {
       if (a > .35 && ctx.currentTime - lastSwish > .28 + Math.random() * .2) { lastSwish = ctx.currentTime; play('swish', { gain: .12 + a * .15, rate: 1.2 + Math.random() * .4, send: .15, pan: (Math.random() - .5) * .3 }); }
       set(loops.brush.g.gain, a * (has('swish') ? .07 : .13), .08); set(loops.brush.f.frequency, 2200 + a * 1800, .1); set(loops.brush.lfo.frequency, 10 + a * 16, .1); },
     pop(size = 1) {
-      // a bright click as the film breaks, a tiny rising pip, a soft wet tap of glaze
-      const p = 1 / clamp(size, .5, 2) * (.85 + Math.random() * .3);
-      if (has('pop')) { play('pop', { gain: .16, rate: p * 1.6, send: .5, pan: (Math.random() - .5) * .5 }); return; }
-      burst({ type: 'highpass', freq: 2500, a: .0005, d: .01, vol: .12, send: .25 });
-      tone(1150 * p, { a: .001, d: .03, vol: .09, glide: 2.1, send: .45 });
-      burst({ type: 'lowpass', freq: 900, a: .002, d: .05, vol: .05, send: .2, when: .008 });
+      // a soft round "bloop": a pip that rises on a pentatonic note, with a breath of air
+      if (!ctx) return; const now = ctx.currentTime;
+      if (now - lastPop < .045) return; lastPop = now;
+      const PENTA = [72, 74, 76, 79, 81, 84, 86, 88], m = PENTA[(Math.random() * PENTA.length) | 0] - Math.round((clamp(size, .2, 1) - .5) * 6);
+      const f = midi(m);
+      tone(f * .75, { a: .006, d: .09, vol: .05, glide: 1.45, send: .55 });
+      tone(f * 1.5, { a: .004, d: .05, vol: .012, glide: 1.3, send: .6 });
+      burst({ type: 'bandpass', freq: 1400 + Math.random() * 600, q: 1.2, a: .003, d: .035, vol: .012, send: .3 });
     },
-    blow() { burst({ type: 'bandpass', freq: 700, q: .6, a: .04, d: .22, vol: .04, send: .15 }); bubble(200 + Math.random() * 140, .025, .03); },
+    blow() { burst({ type: 'bandpass', freq: 900, q: .5, a: .03, d: .14, vol: .018, send: .2 }); },
     door() { burst({ type: 'lowpass', freq: 220, a: .02, d: .7, vol: .4, send: .4 }); tone(55, { a: .01, d: .8, vol: .3, glide: .7 }); },
   };
 })();
@@ -802,26 +824,31 @@ const flameMat = new THREE.ShaderMaterial({
     float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n(p); p*=2.07; a*=.5; } return s; }
     void main(){
       vec2 uv = vUv; float y = uv.y, T = time + seed*13.;
-      float sway = (n(vec2(T*1.3, seed*7.)) - .5)*.2*y*y;
+      float sway = (n(vec2(T*1.1, seed*7.)) - .5)*.25*y*y;
       float x = uv.x - .5 - sway;
-      // body: widest low down, tapering to ragged tips
-      float wdt = .44*(.55 + .45*smoothstep(0., .2, y))*pow(max(0., 1. - y), .6)*(.8 + .2*life);
-      // turbulence rising through the flame, warped so it curls and tears
-      vec2 q = vec2(x*4. + seed, y*2.6 - T*3.2);
-      vec2 w2 = vec2(fbm(q*1.3 + vec2(0., -T*.7)), fbm(q*1.3 + vec2(4.2, 1.7 - T)));
-      float turb = fbm(q*1.7 + w2*1.9);
-      float d = abs(x)/max(wdt, 1e-3);
-      float dens = (1. - d)*1.35 + (turb - .5)*2.4*(.3 + y*1.15) - y*y*(1.25 - life*.45);
-      // near the top it splits into separate licking tongues
-      float lanes = .5 + .5*cos((x*6.5 + (turb - .5)*3.2 + seed)*3.14159);
-      dens -= (1. - lanes)*smoothstep(.25, .85, y)*.7;
-      float f = smoothstep(0., .3, dens)*smoothstep(0., .08, y);
-      // colour by heat: white-yellow core, orange body, red torn edges
-      float heat = clamp(dens*.85 - y*.3 + .12, 0., 1.);
-      vec3 c = mix(vec3(.45,.03,0.), vec3(1.,.26,.02), smoothstep(.0, .3, heat));
-      c = mix(c, vec3(1.,.56,.12), smoothstep(.3, .6, heat));
-      c = mix(c, vec3(1.,.88,.6), smoothstep(.65, .95, heat));
-      c += vec3(.08,.16,.5)*smoothstep(.12, 0., y)*(1. - d)*.6;          // a faint blue at the roots
+      float wdt = .46*(.5 + .5*smoothstep(0., .18, y))*pow(max(0., 1. - y), .5)*(.8 + .2*life);
+      // flame-shaped noise: stretched upward, carried up fast and curled by a warp
+      vec2 q = vec2(x*3.2 + seed, y*1.5 - T*2.1);
+      vec2 w = vec2(fbm(q*1.1 + vec2(0., -T*.9)), fbm(q*1.1 + vec2(3.7, -T*1.2))) - .5;
+      vec2 qw = q + w*vec2(1.7, .9)*(.4 + y);
+      float turb = fbm(qw*vec2(1.6, 1.));
+      float d = abs(x + w.x*.14*y)/max(wdt, 1e-3);
+      float dens = (1. - d)*1.15 + (turb - .5)*2.5*(.35 + y*1.35) - y*y*(1.3 - life*.4) - .08;
+      // thin bright folds of the burning sheet, licking upward and curling
+      float r1 = 1. - abs(2.*n(qw*vec2(3.4, 1.3) + vec2(0., -T*1.6)) - 1.);
+      float r2 = 1. - abs(2.*n(qw*vec2(6.5, 2.4) + vec2(5., -T*2.6)) - 1.);
+      float fil = pow(r1, 7.)*.9 + pow(r2, 10.)*.55;
+      float body = smoothstep(-.05, .5, dens);
+      // the outline glows where the sheet turns edge-on, broken up so it never reads as a stroke
+      float edge = exp(-pow((dens - .06)/.09, 2.))*smoothstep(.35, .75, n(qw*vec2(3., 1.6) + 9.));
+      float inside = smoothstep(-.12, .25, dens);
+      float f = (body*.3 + fil*inside*1.05 + edge*.42)*smoothstep(0., .06, y);
+      // colour by heat: pale gold core, amber body, red wisps at the tips
+      float heat = clamp(body*.75 + fil*inside*.45 - y*.35 + .05, 0., 1.);
+      vec3 c = mix(vec3(.55,.06,.01), vec3(1.,.34,.05), smoothstep(.0, .3, heat));
+      c = mix(c, vec3(1.,.6,.2), smoothstep(.3, .6, heat));
+      c = mix(c, vec3(1.,.9,.68), smoothstep(.62, .95, heat));
+      c += vec3(.1,.18,.6)*smoothstep(.14, 0., y)*(1. - d)*.7;          // blue at the roots
       gl_FragColor = vec4(c*f*amt*.5, 1.);
     }`,
 });
@@ -1706,7 +1733,7 @@ function updateBubbles(dt) {
     const e = ease.inOut(k);
     b.p.lerpVectors(b.from, b.to, e);
     const wig = Math.sin(k * Math.PI) * b.wob;
-    b.p.addScaledVector(b.side, Math.sin(time * 2.6 + b.ph) * wig); b.p.y += Math.sin(k * Math.PI) * .35 + Math.sin(time * 3.3 + b.ph) * wig * .5;
+    b.p.addScaledVector(b.side, Math.sin(time * 2.6 + b.ph) * wig); b.p.y += Math.sin(k * Math.PI) * (b.arc ?? .35) + Math.sin(time * 3.3 + b.ph) * wig * .5;
     b.s = b.t < 0 ? 0 : b.r * (.3 + .7 * ease.out(Math.min(1, b.t * 3)));
     b.squish = smooth(.88, 1, k);
     if (b.t >= 1) { b.pop(); blist.splice(i, 1); }
@@ -1770,8 +1797,9 @@ const STEP_ICONS = [
 // three steps: shape, glaze, fire; the drying time-lapse is the way from shaping into glazing
 const STAGE_STEP = { throw: 0, dry: 1, glaze: 1, fire: 2, done: 3 };
 const stepsEl = $('#steps');
-stepsEl.innerHTML = STEP_ICONS.map((s, i) => (i ? '<b></b>' : '') + `<i><svg viewBox="0 0 24 24">${s}</svg></i>`).join('');
-function updateSteps() { const n = STAGE_STEP[stage] ?? 0; [...stepsEl.querySelectorAll('i')].forEach((el, i) => { el.classList.toggle('done', i < n); el.classList.toggle('now', i === n); }); }
+stepsEl.innerHTML = STEP_ICONS.map((s, i) => (i ? '<b></b>' : '') + `<i><svg viewBox="0 0 24 24">${s}</svg><svg class="ck" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7.6 12.4l3 3 5.8-6.4"/></svg></i>`).join('');
+/* a finished step turns into a filled seal with a check, and the line to the next one fills in */
+function updateSteps() { const n = STAGE_STEP[stage] ?? 0; [...stepsEl.querySelectorAll('i')].forEach((el, i) => { el.classList.toggle('done', i < n); el.classList.toggle('now', i === n); }); [...stepsEl.querySelectorAll('b')].forEach((el, i) => el.classList.toggle('done', i < n)); }
 const show = (el, on) => el.classList.toggle('hide', !on);
 
 const TOOLS = [
@@ -1912,10 +1940,10 @@ function moundProfile(c) {
   const up = Math.max(c, 0);
   // a freshly slapped-down ball: low, wide and gently domed, a little
   // flared where it squashed onto the head; centring cones it up taller
-  pot.H = .82 * (1 + 1.1 * up);
+  pot.H = 1.12 * (1 + 1.1 * up);
   const sc = 1 / Math.sqrt(1 + 1.1 * up);
-  for (let i = 0; i < N; i++) { const h = i / (N - 1); pot.R[i] = 1.55 * sc * (1 - .06 * h * h) * (1 + .05 * Math.exp(-h * 9)); }
-  pot.dome = .55 * sc;
+  for (let i = 0; i < N; i++) { const h = i / (N - 1); pot.R[i] = 1.22 * sc * (1 - .06 * h * h) * (1 + .05 * Math.exp(-h * 9)); }
+  pot.dome = .5 * sc;
 }
 
 function useStudio() {
@@ -1980,7 +2008,7 @@ const ENTER = {
     S.ready = true; S.t = 0;
   },
   done() {
-    $('#board').classList.remove('on');
+    $('#board').classList.remove('on', 'busy'); SHF.shelvedPot = false;
     useStudio(); wheelTarget = 0; wheelV = 0;
     potMat.emissive.setRGB(0, 0, 0); sfx.roar(0);
     bottomDisc.material.color.setRGB(...look.clay.firedC, THREE.SRGBColorSpace);
@@ -2119,7 +2147,7 @@ function shapeDown() {
   const ax = Math.abs(p.x), top = pot.H;
   S.mode = null; S.held = 0;
   if (p.y > top * .8 - .05 && p.y < top + 1.6 && ax < pot.R[N - 1] + 1.3) { S.mode = 'rim'; S.off = ax - pot.R[N - 1]; }
-  else if (p.y > -.3 && p.y < top && Math.abs(ax - Rat(clamp(p.y, 0, top))) < 1.3) { S.mode = 'wall'; S.off = ax - Rat(clamp(p.y, 0, top)); }
+  else if (p.y > -.9 && p.y < top && Math.abs(ax - Rat(clamp(p.y, 0, top))) < 1.3) { S.mode = 'wall'; S.off = ax - Rat(clamp(p.y, 0, top)); }
   if (S.mode) { S.interacted = true; S.H0 = pot.H; S.y0 = p.y; }
 }
 
@@ -2127,7 +2155,7 @@ function shapeDown() {
 function glazeDown() {
   if (GS.tool === 'dip') { GS.used.dip = true; S.interacted = true; const p = potPlanePoint(input.x, input.y); if (p && !GS.sweep) { GS.dipY = clamp(p.y, .01, pot.H + .1); dipLine.visible = true; } return; }
   const h = rayPot(input.x, input.y);
-  if (h) { GS.active = true; GS.last = h; GS.bubT = 0; GS.used[GS.tool] = true; S.interacted = true; if (GS.tool === 'bubbles') for (let i = 0; i < 4; i++) blowBubble(i * .07); }
+  if (h) { GS.active = true; GS.last = h; GS.bubT = 0; GS.used[GS.tool] = true; S.interacted = true; if (GS.tool === 'bubbles') { GS.bubD = 0; GS.bx = input.x; GS.by = input.y; for (let i = 0; i < 5; i++) blowBubble(i * .04, 1.3); sfx.blow(); } }
   else GS.spinning = true;
 }
 function glazeUp() {
@@ -2153,20 +2181,27 @@ function coatRow(j, g, jl) {
     depositCell(c, g, a, m);
   }
 }
-function blowBubble(delay = 0) {
-  const h = GS.last; if (!h) return;
+/* bubbles come out of the pointer: each one is blown along the ray under the
+   cursor and lands just behind it, so a drag leaves a trail of little kisses */
+function blowBubble(delay = 0, spread = 1) {
+  const h = GS.last; if (!h || blist.length >= BMAX) return;
   const g = GS.g, col = new THREE.Color().setRGB(...mix3(GLAZES[g].rawC, [1, 1, 1], .35), THREE.SRGBColorSpace);
-  const to = h.point.clone(), toCam = camera.position.clone().sub(to).normalize();
-  const from = to.clone().addScaledVector(toCam, rr(1.2, 2)).add(new THREE.Vector3(rr(-.6, .6), rr(-.7, -.2), rr(-.6, .6)));
-  const r = rr(.04, .11), uu = h.u + rr(-.06, .06), vv = clamp(h.v + rr(-.07, .07), .02, .45);
-  to.addScaledVector(toCam, r * .5);
-  if (blist.length >= BMAX) return;
+  const toCam = camera.position.clone().sub(h.point).normalize();
   const side = new THREE.Vector3().crossVectors(toCam, new THREE.Vector3(0, 1, 0)).normalize();
-  blist.push({ from, to, p: from.clone(), t: -delay, dur: rr(.9, 1.5), r, s: 0, ph: rnd() * 9, col, side, wob: rr(.12, .3), toCam, pop: () => {
-    // a little kiss of glaze: a soft translucent print with a faint ring
-    kiss(uu, vv, r * rr(.9, 1.2), g, rr(.16, .26)); texDirty = true; sfx.pop(r * 5);
-    for (let i = 0, n = 2 + (rnd() * 3 | 0); i < n; i++) { const a = rnd() * TAU, sp = rr(.25, .6); spawn({ x: to.x, y: to.y, z: to.z, vx: Math.cos(a) * sp + toCam.x * .4, vy: Math.sin(a) * sp * .6 + .3, vz: rr(-.2, .2) + toCam.z * .4, s: rr(.004, .008), c: GLAZES[g].rawC, g: .05, life: rr(.3, .5) }); }
-  } });
+  const up = new THREE.Vector3().crossVectors(side, toCam);
+  const r = rr(.035, .1);
+  const to = h.point.clone().addScaledVector(side, rr(-.07, .07) * spread).addScaledVector(up, rr(-.07, .07) * spread).addScaledVector(toCam, r * .5);
+  const from = h.point.clone().addScaledVector(toCam, h.point.distanceTo(camera.position) * rr(.28, .4)).addScaledVector(side, rr(-.04, .04)).addScaledVector(up, rr(-.04, .04));
+  const b = { from, to, p: from.clone(), t: -delay, dur: rr(.38, .55), r, s: 0, ph: rnd() * 9, col, side, wob: rr(.02, .06), toCam, arc: .08 };
+  b.pop = () => {
+    // print where the bubble actually touched, even though the pot has turned
+    _sp.copy(b.to).project(camera);
+    const hh = rayPot((_sp.x * .5 + .5) * innerWidth, (-_sp.y * .5 + .5) * innerHeight);
+    if (hh) { kiss(hh.u, clamp(hh.v, .02, .45), r * rr(.9, 1.2), g, rr(.16, .26)); texDirty = true; }
+    sfx.pop(r * 8);
+    for (let i = 0, n = 1 + (rnd() * 3 | 0); i < n; i++) { const a = rnd() * TAU, sp = rr(.2, .45); spawn({ x: b.to.x, y: b.to.y, z: b.to.z, vx: Math.cos(a) * sp + toCam.x * .3, vy: Math.sin(a) * sp * .6 + .25, vz: rr(-.15, .15) + toCam.z * .3, s: rr(.003, .007), c: GLAZES[g].rawC, g: .05, life: rr(.25, .4) }); }
+  };
+  blist.push(b);
 }
 function glazeStep(dt) {
   if (!GS.spinning && !designBusy && wheelTarget !== .25) wheelTarget = .9;
@@ -2193,7 +2228,11 @@ function glazeStep(dt) {
       for (let s = 1; s <= steps; s++) { const k = s / steps; splat((GS.last.u + du * k + 1) % 1, GS.last.v + dv * k, .09, g, (.9 * dt + .02) / steps * 3, 0); }
       sfx.brush(clamp(.3 + Math.hypot(du, dv) / Math.max(dt, .001) * .5, 0, 1));
     } else if (GS.tool === 'bubbles' && h) {
-      GS.bubT += dt; if (GS.bubT > .14) { GS.bubT = 0; blowBubble(); blowBubble(.06); sfx.blow(); }
+      GS.bubT += dt; GS.bubD = (GS.bubD || 0) + Math.hypot(input.x - (GS.bx ?? input.x), input.y - (GS.by ?? input.y));
+      let n = 0; while (GS.bubD > 9 && n < 6) { GS.bubD -= 9; n++; }
+      if (n) { GS.bubT = 0; GS.last = h; for (let i = 0; i < n; i++) blowBubble(i * .02, 1.7); if (rnd() < .3) sfx.blow(); }
+      else if (GS.bubT > .2) { GS.bubT = 0; GS.last = h; blowBubble(0, 1.2); blowBubble(.08, 1.2); }
+      GS.bx = input.x; GS.by = input.y;
     }
     if (h) GS.last = h;
   } else if (stage === 'glaze') { sfx.squelch(0); if (!GS.revealing) sfx.brush(0); }
@@ -2393,7 +2432,8 @@ function updateCamera(dt) {
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (SHF.open && !SHF.saving) { last = now; return; }
+  const raw = (now - last) / 1000, dt = Math.min(.05, raw); last = now; qualityTick(raw);
   update(dt);
   composer.render();
   if (S.download) { S.download = false; canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'my-pot.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }); }
@@ -2439,3 +2479,236 @@ window.__clay = {
     setStage(to); setVeil(0, .01);
   },
 };
+
+/* =============================================================================
+   THE SHELF: everyone's fired pieces, side by side on oak planks.
+   A piece is saved as a turntable: 36 views of the pot all the way round,
+   rendered by the same renderer that made it, matted onto transparency
+   (once over black, once over white) and packed into one image. Scrolling
+   shows a still; opening one lets you turn it by hand. No WebGL is spent on
+   the shelf at all, so it stays light on any device.
+   Data (artifact db): shelf/<user> {items:[{pid,at,thumb,spin,n,sz}]},
+   likes/<user> {pids:[...]}; images go through artifact assets.
+   ========================================================================== */
+const SPIN_N = 36, SPIN_COLS = 6, SPIN_S = 256;
+const SHF = { db: null, assets: null, me: null, people: new Map(), likes: new Map(), mine: [], open: false, sort: 'recent', ready: false, saving: false, shelvedPot: false, focus: null };
+const shelfEl = $('#shelf'), shRows = $('#shRows'), shCount = $('#shCount'), shView = $('#shView'), shCv = $('#shView canvas');
+const ID_OK = /^[A-Za-z0-9_-]{6,80}$/;
+const blobURL = id => ID_OK.test(id || '') ? '/_blob/' + id : '';
+
+/* ---------- turntable capture ---------- */
+const nextFrame = () => new Promise(r => requestAnimationFrame(r));
+async function capturePot() {
+  const dpr = renderer.getPixelRatio(), vw = SPIN_S / dpr, cv = renderer.domElement;
+  const W = SPIN_S * SPIN_COLS, Hh = SPIN_S * Math.ceil(SPIN_N / SPIN_COLS);
+  const black = document.createElement('canvas'), white = document.createElement('canvas');
+  black.width = white.width = W; black.height = white.height = Hh;
+  const cb = black.getContext('2d', { willReadFrequently: true }), cw = white.getContext('2d', { willReadFrequently: true });
+  // frame the pot from the player's side, a little above, so the light falls as it did
+  const size = Math.max(pot.H, 2 * maxR() + .2) + .3;
+  const cam = new THREE.PerspectiveCamera(24, 1, .1, 120);
+  const ctr = new THREE.Vector3(); wob.getWorldPosition(ctr); ctr.y += pot.H * .5;
+  const dir = camera.position.clone().sub(ctr); dir.y = 0; dir.normalize();
+  const dist = size * .58 / Math.tan(THREE.MathUtils.degToRad(12)), el = .34;
+  cam.position.copy(ctr).addScaledVector(dir, Math.cos(el) * dist); cam.position.y += Math.sin(el) * dist; cam.lookAt(ctr);
+  const spin0 = spinner.rotation.y;
+  for (let k = 0; k < SPIN_N; k += 4) {
+    await nextFrame();
+    const hidden = [];
+    scene.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.visible && o !== potMesh && o !== bottomDisc) { o.visible = false; hidden.push(o); } });
+    const bg = scene.background, fog = scene.fog; scene.fog = null;
+    const ac = renderer.autoClear; renderer.autoClear = true;
+    renderer.setScissorTest(true); renderer.setViewport(0, 0, vw, vw); renderer.setScissor(0, 0, vw, vw);
+    for (let j = k; j < Math.min(SPIN_N, k + 4); j++) {
+      spinner.rotation.y = spin0 + j / SPIN_N * TAU; spinner.updateMatrixWorld(true);
+      const x = (j % SPIN_COLS) * SPIN_S, y = Math.floor(j / SPIN_COLS) * SPIN_S, sy = cv.height - SPIN_S;
+      scene.background = new THREE.Color(0, 0, 0); renderer.render(scene, cam); cb.drawImage(cv, 0, sy, SPIN_S, SPIN_S, x, y, SPIN_S, SPIN_S);
+      scene.background = new THREE.Color(1, 1, 1); renderer.render(scene, cam); cw.drawImage(cv, 0, sy, SPIN_S, SPIN_S, x, y, SPIN_S, SPIN_S);
+    }
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.autoClear = ac;
+    scene.background = bg; scene.fog = fog; spinner.rotation.y = spin0; spinner.updateMatrixWorld(true);
+    for (const o of hidden) o.visible = true;
+  }
+  // difference matte: alpha from how much the background shows through
+  const B = cb.getImageData(0, 0, W, Hh), Wd = cw.getImageData(0, 0, W, Hh), b = B.data, w = Wd.data;
+  for (let i = 0; i < b.length; i += 4) {
+    const a = 1 - ((w[i] - b[i]) + (w[i + 1] - b[i + 1]) + (w[i + 2] - b[i + 2])) / 765;
+    if (a < .004) { b[i] = b[i + 1] = b[i + 2] = b[i + 3] = 0; continue; }
+    b[i] = Math.min(255, b[i] / a); b[i + 1] = Math.min(255, b[i + 1] / a); b[i + 2] = Math.min(255, b[i + 2] / a); b[i + 3] = Math.round(a * 255);
+  }
+  cb.putImageData(B, 0, 0);
+  // the still is cropped tight to the pot, so it stands right on the plank
+  let x0 = SPIN_S, x1 = 0, y0 = SPIN_S, y1 = 0;
+  for (let y = 0; y < SPIN_S; y++) for (let x = 0; x < SPIN_S; x++) if (b[(y * W + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = SPIN_S - 1; }
+  const cw0 = x1 - x0 + 1, ch0 = y1 - y0 + 1, up = Math.min(2, 320 / Math.max(cw0, ch0));
+  const thumb = document.createElement('canvas'); thumb.width = Math.round(cw0 * up); thumb.height = Math.round(ch0 * up);
+  const tc = thumb.getContext('2d'); tc.imageSmoothingQuality = 'high'; tc.drawImage(black, x0, y0, cw0, ch0, 0, 0, thumb.width, thumb.height);
+  const toBlob = c => new Promise(r => c.toBlob(r, 'image/webp', .9));
+  return { atlas: await toBlob(black), thumb: await toBlob(thumb), sz: size, th: ch0 / SPIN_S, ar: cw0 / ch0 };
+}
+
+/* ---------- saving ---------- */
+async function addToShelf() {
+  if (!SHF.ready || !SHF.assets || SHF.saving || SHF.shelvedPot) { if (SHF.shelvedPot) openShelf(); return; }
+  SHF.saving = true; const btn = $('#board'); btn.classList.add('on', 'busy');
+  try {
+    const cap = await capturePot();
+    const type = b => b.type === 'image/webp' ? 'image/webp' : 'image/png';
+    const [t, s] = await Promise.all([SHF.assets.upload(cap.thumb, { type: type(cap.thumb) }), SHF.assets.upload(cap.atlas, { type: type(cap.atlas) })]);
+    const ref = SHF.db.doc('shelf/' + SHF.me);
+    const snap = await ref.get();
+    const items = snap.exists ? [...((snap.data() || {}).items || [])] : [];
+    const pid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    items.push({ pid, at: Date.now(), thumb: t.id, spin: s.id, n: SPIN_N, sz: +cap.sz.toFixed(2), th: +cap.th.toFixed(3), ar: +cap.ar.toFixed(3) });
+    await ref.set({ items });
+    SHF.shelvedPot = true; SHF.focus = pid; sfx.chime?.(1); buzz(15);
+    btn.classList.remove('busy');
+    openShelf();
+  } catch (e) {
+    console.warn('shelf', e); btn.classList.remove('on', 'busy');
+  } finally { SHF.saving = false; }
+}
+
+/* ---------- the shelf view ---------- */
+function allPieces() {
+  const out = [], tally = new Map();
+  for (const pids of SHF.likes.values()) for (const p of pids) tally.set(p, (tally.get(p) || 0) + 1);
+  for (const [uid, items] of SHF.people) for (const it of items) if (it && ID_OK.test(it.pid || '') && blobURL(it.thumb)) out.push({ ...it, uid, likes: tally.get(it.pid) || 0 });
+  if (SHF.sort === 'liked') out.sort((a, b) => b.likes - a.likes || b.at - a.at); else out.sort((a, b) => b.at - a.at);
+  return out;
+}
+const myLikes = () => SHF.likes.get(SHF.me) || [];
+let shCache = new Map();
+function renderShelf() {
+  if (!SHF.open) return;
+  const list = allPieces();
+  shCount.textContent = list.length.toLocaleString();
+  const cols = Math.max(2, Math.min(6, Math.floor(shRows.clientWidth / 165)));
+  const frag = document.createDocumentFragment(), liked = new Set(myLikes());
+  const nextCache = new Map();
+  for (let r = 0; r < Math.max(3, Math.ceil(list.length / cols)); r++) {
+    const row = document.createElement('div'); row.className = 'sh-row';
+    const items = document.createElement('div'); items.className = 'sh-items';
+    for (const p of list.slice(r * cols, r * cols + cols)) {
+      let el = shCache.get(p.pid);
+      if (!el) {
+        el = document.createElement('div'); el.className = 'pc';
+        const b = document.createElement('button'); b.className = 'pc-pot'; b.setAttribute('aria-label', 'Turn this piece');
+        const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = ''; img.src = blobURL(p.thumb);
+        img.onerror = () => el.classList.add('gone');
+        b.appendChild(img); b.onclick = () => openPiece(p.pid);
+        const lk = document.createElement('button'); lk.className = 'lk'; lk.setAttribute('aria-label', 'Like');
+        lk.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.5c0 5.1-7 9.4-7 9.4z"/></svg><span></span>';
+        lk.onclick = e => { e.stopPropagation(); toggleLike(p.pid); };
+        el.append(b, lk);
+      }
+      const th = clamp(+p.th || .62, .1, 1), h = Math.round(300 * th * clamp(p.sz / 3.6, .6, 1.2));
+      const im = el.querySelector('img'); im.style.height = h + 'px'; im.style.aspectRatio = String(clamp(+p.ar || 1, .2, 5));
+      el.querySelector('.lk span').textContent = p.likes ? String(p.likes) : '';
+      el.querySelector('.lk').classList.toggle('on', liked.has(p.pid));
+      el.classList.toggle('new', p.pid === SHF.focus);
+      nextCache.set(p.pid, el); items.appendChild(el);
+    }
+    const plank = document.createElement('div'); plank.className = 'plank';
+    row.append(items, plank); frag.appendChild(row);
+  }
+  shCache = nextCache;
+  const top = shRows.scrollTop; shRows.replaceChildren(frag); shRows.scrollTop = top;
+  if (SHF.focus) { const el = shCache.get(SHF.focus); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => el.classList.remove('new'), 2400); } SHF.focus = null; }
+  if (view.pid) updateViewLike();
+}
+let rsT = 0; addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(renderShelf, 120); });
+
+async function toggleLike(pid) {
+  if (!SHF.db || !SHF.me || SHF.likeBusy) return;
+  const cur = new Set(myLikes()); cur.has(pid) ? cur.delete(pid) : (cur.add(pid), sfx.pop?.(.5));
+  const pids = [...cur].slice(-2000);
+  SHF.likes.set(SHF.me, pids); renderShelf();
+  SHF.likeBusy = true;
+  try { await SHF.db.doc('likes/' + SHF.me).set({ pids }); } catch (e) { console.warn('like', e); } finally { SHF.likeBusy = false; }
+}
+
+function openShelf() {
+  if (!SHF.ready) return;
+  SHF.open = true; shelfEl.classList.remove('hide'); shelfEl.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('shelving'); renderShelf();
+}
+function closeShelf() {
+  closePiece(); SHF.open = false; shelfEl.classList.add('hide'); shelfEl.setAttribute('aria-hidden', 'true'); document.body.classList.remove('shelving');
+}
+$('#shClose').onclick = closeShelf;
+$('#shelfBtn').onclick = openShelf;
+for (const b of shelfEl.querySelectorAll('[data-sort]')) b.onclick = () => {
+  SHF.sort = b.dataset.sort; for (const o of shelfEl.querySelectorAll('[data-sort]')) o.classList.toggle('on', o === b); shRows.scrollTop = 0; renderShelf();
+};
+addEventListener('keydown', e => { if (e.key === 'Escape' && SHF.open) { view.pid ? closePiece() : closeShelf(); } });
+
+/* ---------- turning a piece by hand ---------- */
+const view = { pid: null, img: null, a: 0, v: 0, drag: false, x: 0, raf: 0, n: SPIN_N, idle: 0 };
+const vctx = shCv.getContext('2d');
+function openPiece(pid) {
+  const p = allPieces().find(q => q.pid === pid); if (!p || !blobURL(p.spin)) return;
+  view.pid = pid; view.n = p.n || SPIN_N; view.a = 0; view.v = .35; view.idle = 0;
+  shView.classList.remove('hide'); shView.classList.add('loading');
+  const dpr = Math.min(2, devicePixelRatio || 1), s = Math.min(innerWidth * .86, innerHeight * .62, 520);
+  shCv.width = shCv.height = Math.round(s * dpr); shCv.style.width = shCv.style.height = s + 'px';
+  // the still shows at once; the turntable takes over when it has loaded
+  const still = new Image(); still.src = blobURL(p.thumb); still.onload = () => { if (view.pid === pid && !view.img) drawStill(still); };
+  const img = new Image(); img.decoding = 'async'; img.src = blobURL(p.spin);
+  view.img = null; img.onload = () => { if (view.pid !== pid) return; view.img = img; shView.classList.remove('loading'); };
+  updateViewLike();
+  cancelAnimationFrame(view.raf); let last = performance.now();
+  const tick = now => {
+    if (!view.pid) return; view.raf = requestAnimationFrame(tick);
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    if (!view.drag) { view.idle += dt; view.v = damp(view.v, view.idle > 1.2 ? .12 : view.v, 2, dt); view.a += view.v * dt; }
+    if (view.img) drawSpin();
+  };
+  view.raf = requestAnimationFrame(tick);
+}
+function drawStill(img) { vctx.clearRect(0, 0, shCv.width, shCv.height); const k = .62 * shCv.width / Math.max(img.width, img.height); vctx.drawImage(img, (shCv.width - img.width * k) / 2, (shCv.height - img.height * k) / 2, img.width * k, img.height * k); }
+function drawSpin() {
+  const n = view.n, f = ((Math.round(view.a * n) % n) + n) % n, sx = (f % SPIN_COLS) * SPIN_S, sy = Math.floor(f / SPIN_COLS) * SPIN_S;
+  vctx.clearRect(0, 0, shCv.width, shCv.height); vctx.drawImage(view.img, sx, sy, SPIN_S, SPIN_S, 0, 0, shCv.width, shCv.height);
+}
+function closePiece() { view.pid = null; view.img = null; cancelAnimationFrame(view.raf); shView.classList.add('hide'); }
+function updateViewLike() {
+  const p = allPieces().find(q => q.pid === view.pid); if (!p) return;
+  const b = $('#shLike'); b.classList.toggle('on', myLikes().includes(p.pid)); b.querySelector('span').textContent = p.likes ? String(p.likes) : '';
+}
+$('#shLike').onclick = () => view.pid && toggleLike(view.pid);
+shView.addEventListener('click', e => { if (e.target === shView) closePiece(); });
+shCv.addEventListener('pointerdown', e => { view.drag = true; view.x = e.clientX; view.v = 0; shCv.setPointerCapture(e.pointerId); });
+shCv.addEventListener('pointermove', e => {
+  if (!view.drag) return; const dx = e.clientX - view.x; view.x = e.clientX;
+  const da = -dx / (shCv.clientWidth * 1.1); view.a += da; view.v = da / .016; view.idle = 0;
+});
+const endDrag = () => { view.drag = false; view.v = clamp(view.v, -1.5, 1.5); };
+shCv.addEventListener('pointerup', endDrag); shCv.addEventListener('pointercancel', endDrag);
+
+/* ---------- connecting to the shared shelf (only inside a Claude artifact) ---------- */
+$('#board').onclick = addToShelf;
+(async () => {
+  const use = window.claude && window.claude.use; if (!use) return;
+  try {
+    const [db, user, assets] = await Promise.all([use('db'), use('user'), use('assets').catch(() => null)]);
+    if (!db) return;
+    SHF.db = db; SHF.assets = assets;
+    SHF.me = user ? await user.id().catch(() => null) : null;
+    const t = setTimeout(() => { SHF.ready = true; }, 10000);
+    db.collection('shelf').onSnapshot(qs => {
+      clearTimeout(t); SHF.ready = true; SHF.people.clear();
+      for (const d of qs.docs) { const v = d.data() || {}; SHF.people.set(d.id, Array.isArray(v.items) ? v.items : []); }
+      renderShelf();
+    }, e => { clearTimeout(t); SHF.ready = true; console.warn('shelf read', e); });
+    db.collection('likes').onSnapshot(qs => {
+      SHF.likes.clear();
+      for (const d of qs.docs) { const v = d.data() || {}; SHF.likes.set(d.id, Array.isArray(v.pids) ? v.pids.filter(p => typeof p === 'string') : []); }
+      renderShelf();
+    }, e => console.warn('likes read', e));
+    SHF.ready = true;
+    $('#shelfBtn').classList.remove('hide');
+    if (SHF.assets && SHF.me) document.body.classList.add('can-shelve');
+  } catch (e) { console.warn('shelf off', e); }
+})();
