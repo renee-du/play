@@ -27,9 +27,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 #steps i svg{position:absolute;inset:0;transition:opacity .35s,transform .45s cubic-bezier(.2,1.6,.4,1)}
 #steps i .ck{opacity:0;transform:scale(.4)}
 #steps i .ck circle{fill:var(--paper);stroke:none}
-#steps i .ck path{stroke:var(--ink);stroke-width:2}
-#steps i.done svg:first-child{opacity:0;transform:scale(.5)}
-#steps i.done .ck{opacity:1;transform:scale(.86)}
+#steps i .ck path{display:none}
+#steps i svg:first-child{z-index:1}
+#steps i.done{color:var(--ink)}
+#steps i.done svg:first-child{transform:scale(.68)}
+#steps i.done .ck{opacity:1;transform:scale(1.12)}
 #steps b{transition:background .6s}
 #steps b.done{background:var(--paper)}
 #steps i.now{color:var(--paper);transform:scale(1.2)}
@@ -72,22 +74,31 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 #revealUI .round{width:50px;height:50px}
 #board.on{background:var(--paper);color:var(--ink)}
 #revealUI .round svg{width:22px;height:22px}
+#revealUI .round.lbl{width:auto;display:flex;align-items:center;gap:8px;padding:0 20px 0 16px;border-radius:26px;font:inherit;font-size:15px;color:var(--paper);white-space:nowrap}
 
 #veil{position:fixed;inset:0;z-index:6;background:#1c1612;pointer-events:none;opacity:1;transition:opacity 1.6s ease}
 #flash{position:fixed;inset:0;z-index:6;background:#ffe9cc;pointer-events:none;opacity:0}
 
 /* the shelf */
-#board{display:none}body.can-shelve #board{display:grid}
+#board{display:none}body.can-shelve #board{display:flex}
 #board.busy svg{animation:shp 1s ease-in-out infinite}@keyframes shp{50%{transform:scale(.82);opacity:.6}}
-#shelf{position:fixed;inset:0;z-index:8;background:radial-gradient(120% 80% at 50% 0%,#5b4a3c 0%,#3a2e25 55%,#2a211b 100%);transition:opacity .45s;display:flex;flex-direction:column}
+#shelf{position:fixed;inset:0;z-index:8;color:#3b2f26;background:linear-gradient(180deg,rgba(246,240,231,.55),rgba(226,214,198,.7) 70%,rgba(196,180,160,.82));backdrop-filter:blur(26px) saturate(1.1);-webkit-backdrop-filter:blur(26px) saturate(1.1);transition:opacity .45s;display:flex;flex-direction:column}
+#shelf::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(70% 55% at 78% 8%,rgba(255,248,232,.65),transparent 70%),radial-gradient(60% 50% at 10% 100%,rgba(120,92,66,.18),transparent 70%)}
 #shelf.hide{opacity:0;pointer-events:none}
-.sh-top{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 6px;gap:10px}
-.sh-sort{display:flex;gap:2px;padding:4px;border-radius:30px}
-.sh-sort button{width:34px;height:34px;border:0;border-radius:50%;background:none;color:var(--dim);display:grid;place-items:center;cursor:pointer;transition:color .3s,background .3s}
-.sh-sort button.on{color:var(--ink);background:var(--paper)}
-.sh-sort svg,.lk svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-#shCount{font-size:clamp(22px,4vw,30px);letter-spacing:.02em;color:var(--paper);font-variant-numeric:oldstyle-nums;position:absolute;left:50%;transform:translateX(-50%)}
-#shRows{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:10px clamp(10px,5vw,60px) calc(env(safe-area-inset-bottom,0px) + 40px);-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.sh-top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 14px) clamp(14px,5vw,60px) 6px;gap:10px}
+.sh-left{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#shCount{font-size:15px;color:#4a3b30;white-space:nowrap}#shCount b{font-weight:400;font-size:19px;margin-right:2px;font-variant-numeric:lining-nums}
+.sh-filter{position:relative}
+#shFilter{display:flex;align-items:center;gap:4px;border:0;cursor:pointer;font:inherit;font-size:14px;color:#3b2f26;background:rgba(255,250,242,.6);border-radius:20px;padding:6px 10px 6px 14px;box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 6px 16px -10px rgba(60,40,20,.5)}
+#shFilter svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s}
+#shFilter[aria-expanded=true] svg{transform:rotate(180deg)}
+#shMenu{position:absolute;top:calc(100% + 6px);left:0;min-width:140px;padding:5px;border-radius:14px;background:rgba(255,250,242,.92);box-shadow:0 14px 30px -12px rgba(60,40,20,.5);display:flex;flex-direction:column;opacity:0;transform:translateY(-4px);pointer-events:none;transition:opacity .2s,transform .2s}
+#shMenu.open{opacity:1;transform:none;pointer-events:auto}
+#shMenu button{border:0;background:none;font:inherit;font-size:14px;color:#3b2f26;text-align:left;padding:8px 12px;border-radius:9px;cursor:pointer}
+#shMenu button:hover{background:rgba(120,90,60,.1)}
+#shMenu button[aria-checked=true]{background:rgba(120,90,60,.14)}
+.lk svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#shRows{position:relative;z-index:1;flex:1;overflow-y:auto;overscroll-behavior:contain;padding:10px clamp(10px,5vw,60px) calc(env(safe-area-inset-bottom,0px) + 40px);-webkit-overflow-scrolling:touch;scrollbar-width:none}
 #shRows::-webkit-scrollbar{display:none}
 .sh-row{max-width:1100px;margin:0 auto 10px;padding-bottom:34px;content-visibility:auto;contain-intrinsic-size:auto 230px}
 .sh-items{display:flex;justify-content:center;gap:clamp(14px,4vw,48px);align-items:flex-end;min-height:190px;padding:0 4%}
@@ -96,19 +107,19 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 .pc{position:relative;display:flex;flex-direction:column;align-items:center;flex:0 1 auto;min-width:0}
 .pc-pot{border:0;background:none;padding:0;cursor:pointer;display:block;margin-bottom:-1px;position:relative;transition:transform .35s cubic-bezier(.2,1.4,.4,1)}
 .pc-pot:hover{transform:translateY(-4px)}
-.pc img{display:block;width:auto;max-width:100%;object-fit:contain;position:relative}
+.pc img{display:block;width:auto;max-width:100%;object-fit:contain;object-position:50% 100%;position:relative}
 .pc-pot::before{content:"";position:absolute;left:8%;right:8%;bottom:-4px;height:10px;border-radius:50%;background:radial-gradient(closest-side,rgba(20,12,6,.55),transparent)}
 .pc.gone{display:none}
 .pc.new .pc-pot{animation:shnew 1.2s cubic-bezier(.2,1.4,.4,1) 2}@keyframes shnew{40%{transform:translateY(-12px)}}
-.lk{position:absolute;bottom:-34px;border:0;background:none;color:var(--dim);display:flex;align-items:center;gap:4px;font:inherit;font-size:13px;cursor:pointer;padding:4px 6px;transition:color .3s}
+.lk{position:absolute;bottom:-34px;border:0;background:none;color:rgba(70,52,40,.55);display:flex;align-items:center;gap:4px;font:inherit;font-size:13px;cursor:pointer;padding:4px 6px;transition:color .3s}
 .lk.on{color:#f0a3b5}.lk.on svg{fill:currentColor}
 .lk span:empty{display:none}
-#shView{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(30,23,18,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:opacity .35s}
+#shView{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(238,228,214,.62);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:opacity .35s}
 #shView.hide{opacity:0;pointer-events:none}
 #shView canvas{position:static;inset:auto;display:block;touch-action:none;cursor:grab;filter:drop-shadow(0 22px 24px rgba(0,0,0,.45))}
 #shView canvas:active{cursor:grabbing}
 #shView.loading canvas{opacity:.85}
-.lk.big{position:static;font-size:15px;color:var(--soft)}.lk.big svg{width:24px;height:24px}.lk.big.on{color:#f0a3b5}
+.lk.big{position:static;font-size:15px;color:rgba(70,52,40,.7)}.lk.big svg{width:24px;height:24px}.lk.big.on{color:#f0a3b5}
 </style>
 </head>
 <body>
@@ -117,7 +128,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 <div id="steps" class="fade pill" aria-hidden="true"></div>
 
 <div class="corner">
-  <button id="shelfBtn" class="pill hide" aria-label="Shelf" title="Shelf"><svg viewBox="0 0 24 24"><path d="M3.5 20h17M3.5 12h17"/><path d="M6.5 12V8.6h3V12"/><path d="M13.6 12c-.5-1.9.4-3.6 2.4-3.6s2.9 1.7 2.4 3.6"/><path d="M6.4 20c-.7-1.4-.4-3.1 1.1-3.8h1.8c1.5.7 1.8 2.4 1.1 3.8"/><path d="M14.5 20v-3.6h3V20"/></svg></button>
+  <button id="shelfBtn" class="pill hide" aria-label="Shelf" title="Shelf"><svg viewBox="0 0 24 24"><path d="M2.8 16.5h18.4"/><path d="M5.6 16.5l.9 3M18.4 16.5l-.9 3"/><path d="M7.4 16.5c-1.4-1.3-1.4-3.9 0-5.1V9.6h2.8v1.8c1.4 1.2 1.4 3.8 0 5.1"/><path d="M12.9 13.1h7c0 1.9-1.6 3.4-3.5 3.4s-3.5-1.5-3.5-3.4z"/></svg></button>
   <button id="home" class="pill" aria-label="Start a new pot" title="Start a new pot"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
   <button id="sound" class="pill" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
 </div>
@@ -132,14 +143,19 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 </div>
 
 <div id="revealUI" class="fade hide pill">
-  <button class="round" id="board" aria-label="Put it on the shelf" title="Put it on the shelf"><svg viewBox="0 0 24 24"><path d="M3.5 20h17M3.5 12h17"/><path d="M6.5 12V8.6h3V12"/><path d="M13.6 12c-.5-1.9.4-3.6 2.4-3.6s2.9 1.7 2.4 3.6"/><path d="M6.4 20c-.7-1.4-.4-3.1 1.1-3.8h1.8c1.5.7 1.8 2.4 1.1 3.8"/><path d="M14.5 20v-3.6h3V20"/></svg></button>
-  <button class="round" id="photo" aria-label="Save a photo" title="Save a photo"><svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+  <button class="round lbl" id="board" aria-label="Put it on the shelf" title="Put it on the shelf"><svg viewBox="0 0 24 24"><path d="M2.8 16.5h18.4"/><path d="M5.6 16.5l.9 3M18.4 16.5l-.9 3"/><path d="M7.4 16.5c-1.4-1.3-1.4-3.9 0-5.1V9.6h2.8v1.8c1.4 1.2 1.4 3.8 0 5.1"/><path d="M12.9 13.1h7c0 1.9-1.6 3.4-3.5 3.4s-3.5-1.5-3.5-3.4z"/></svg><span>Add to Shelf</span></button>
+  <button class="round lbl" id="photo" aria-label="Save a photo" title="Save a photo"><svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Save</span></button>
 </div>
 
 <div id="shelf" class="hide" aria-hidden="true">
   <div class="sh-top">
-    <div class="sh-sort pill"><button data-sort="recent" class="on" aria-label="Recent" title="Recent"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.3l2.8 1.8"/></svg></button><button data-sort="liked" aria-label="Most liked" title="Most liked"><svg viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.5c0 5.1-7 9.4-7 9.4z"/></svg></button></div>
-    <span id="shCount"></span>
+    <div class="sh-left">
+      <span id="shCount"><b>0</b> <span>pieces created</span></span>
+      <div class="sh-filter">
+        <button id="shFilter" aria-haspopup="menu" aria-expanded="false"><span>Recent</span><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
+        <div id="shMenu" role="menu"><button role="menuitemradio" aria-checked="true" data-sort="recent">Recent</button><button role="menuitemradio" aria-checked="false" data-sort="liked">Most liked</button></div>
+      </div>
+    </div>
     <button id="shClose" class="round" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
   </div>
   <div id="shRows"></div>

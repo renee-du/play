@@ -224,15 +224,20 @@ const sfx = (() => {
       sheenSrc.connect(sheen); sheen.connect(sheenG); sheenG.connect(am);
       am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .18; g.connect(s); s.connect(wet);
       src.start(); sheenSrc.start(); lfo.start(); loops.squelch = { g, f: body, low: lowG, lfo }; }
-    // brush bristles: bright noise with a fast flutter
-    { const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
-      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
-      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3000; f.Q.value = .8;
-      const am = ctx.createGain(); am.gain.value = .55;
-      const lfo = ctx.createOscillator(); lfo.frequency.value = 16; const lg = ctx.createGain(); lg.gain.value = .45; lfo.connect(lg); lg.connect(am.gain);
+    // a loaded brush on bisque: a soft, wet, rounded swish (brown noise in the
+    // low mids), with only a whisper of bristle on top and a slow drag in the
+    // level, never a bright papery crackle
+    { const src = ctx.createBufferSource(); src.buffer = brownBuf; src.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = .55;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500; lp.Q.value = .3;
+      const tip = ctx.createBufferSource(); tip.buffer = brownBuf; tip.loop = true; tip.playbackRate.value = 1.7;
+      const tf = ctx.createBiquadFilter(); tf.type = 'bandpass'; tf.frequency.value = 2200; tf.Q.value = .9; const tg = ctx.createGain(); tg.gain.value = .12;
+      const am = ctx.createGain(); am.gain.value = .85;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 2.2; const lg = ctx.createGain(); lg.gain.value = .15; lfo.connect(lg); lg.connect(am.gain);
       const g = ctx.createGain(); g.gain.value = 0;
-      src.connect(hp); hp.connect(f); f.connect(am); am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .12; g.connect(s); s.connect(wet);
-      src.start(); lfo.start(); loops.brush = { g, f, lfo }; }
+      src.connect(f); f.connect(lp); lp.connect(am); tip.connect(tf); tf.connect(tg); tg.connect(am);
+      am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .14; g.connect(s); s.connect(wet);
+      src.start(); tip.start(Math.random() * 2); lfo.start(); loops.brush = { g, f: lp, lfo }; }
     // glaze pour
     loops.pour = noiseLoop('bandpass', 1100, 3, wet, .3);
     // fire roar
@@ -252,7 +257,7 @@ const sfx = (() => {
   }
   /* recorded-sounding takes rendered with earshot (sfx/); the synth versions
      above stay as the bed and as the fallback if a file can't load */
-  const SAMPLES = { dip: 2, plunge: 1, rise: 2, drop: 3, swish: 3, ignite: 1, wind: 1, fire: -1, crackle: -1 };
+  const SAMPLES = { dip: 2, plunge: 1, rise: 2, drop: 3, ignite: 1, wind: 1, fire: -1, crackle: -1 };
   const smp = {};
   function loadSamples() {
     for (const [name, n] of Object.entries(SAMPLES)) {
@@ -330,18 +335,20 @@ const sfx = (() => {
   }
   let padTimer = null;
   function pad() {
-    const chords = [[50, 57, 64, 69], [47, 54, 62, 66], [45, 52, 59, 64], [48, 55, 62, 67]];
+    // a slow I–vi–IV–I in D major, open voicings with no seconds, each chord
+    // fading out as the next fades in, and bells only ever on chord tones
+    const chords = [[50, 57, 62, 66], [47, 54, 59, 62], [43, 55, 59, 62], [50, 57, 62, 69]];
     let k = 0;
     const play = () => {
       if (!ctx) return;
-      const t0 = ctx.currentTime;
-      for (const m of chords[k % chords.length]) {
-        const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = midi(m); o.detune.value = (Math.random() - .5) * 8;
-        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
-        const g = ctx.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.008, t0 + 3.5); g.gain.linearRampToValueAtTime(0, t0 + 11);
-        o.connect(f); f.connect(g); g.connect(wet); g.connect(dry); o.start(t0); o.stop(t0 + 11.2);
+      const t0 = ctx.currentTime, ch = chords[k % chords.length];
+      for (const m of ch) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = midi(m); o.detune.value = (Math.random() - .5) * 3;
+        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.009, t0 + 3); g.gain.setValueAtTime(.009, t0 + 7.5); g.gain.linearRampToValueAtTime(0, t0 + 10);
+        o.connect(f); f.connect(g); g.connect(wet); g.connect(dry); o.start(t0); o.stop(t0 + 10.2);
       }
-      if (Math.random() < .8) for (let i = 0; i < 3; i++) if (Math.random() < .6) bell(62 + SCALE[Math.floor(Math.random() * 7)], .025, 1.5 + i * 1.7 + Math.random());
+      if (Math.random() < .7) { const tones = ch.slice(1).map(m => m + 12); for (let i = 0; i < 2; i++) if (Math.random() < .6) bell(tones[Math.floor(Math.random() * tones.length)], .02, 2 + i * 2.2 + Math.random()); }
       k++;
     };
     play(); padTimer = setInterval(play, 9000);
@@ -392,8 +399,7 @@ const sfx = (() => {
     whoosh() { burst({ type: 'bandpass', freq: 300, q: .7, a: .4, d: .9, vol: .25, sweep: 5, send: .7 }); },
     brush(a) {
       if (!ctx) return; a = clamp(a, 0, 1);
-      if (a > .35 && ctx.currentTime - lastSwish > .28 + Math.random() * .2) { lastSwish = ctx.currentTime; play('swish', { gain: .12 + a * .15, rate: 1.2 + Math.random() * .4, send: .15, pan: (Math.random() - .5) * .3 }); }
-      set(loops.brush.g.gain, a * (has('swish') ? .07 : .13), .08); set(loops.brush.f.frequency, 2200 + a * 1800, .1); set(loops.brush.lfo.frequency, 10 + a * 16, .1); },
+      set(loops.brush.g.gain, a * .2, .1); set(loops.brush.f.frequency, 1000 + a * 900, .15); set(loops.brush.lfo.frequency, 1.6 + a * 2.4, .2); },
     pop(size = 1) {
       // a soft round "bloop": a pip that rises on a pentatonic note, with a breath of air
       if (!ctx) return; const now = ctx.currentTime;
@@ -840,9 +846,9 @@ const flameMat = new THREE.ShaderMaterial({
       float fil = pow(r1, 7.)*.9 + pow(r2, 10.)*.55;
       float body = smoothstep(-.05, .5, dens);
       // the outline glows where the sheet turns edge-on, broken up so it never reads as a stroke
-      float edge = exp(-pow((dens - .06)/.09, 2.))*smoothstep(.35, .75, n(qw*vec2(3., 1.6) + 9.));
+      float edge = exp(-pow((dens - .02)/.14, 2.))*smoothstep(.45, .85, n(qw*vec2(3., 1.6) + 9.));
       float inside = smoothstep(-.12, .25, dens);
-      float f = (body*.3 + fil*inside*1.05 + edge*.42)*smoothstep(0., .06, y);
+      float f = (body*.3 + fil*inside*1.05 + edge*.2)*smoothstep(0., .06, y)*smoothstep(.5, .28, abs(uv.x - .5))*smoothstep(1., .7, y);
       // colour by heat: pale gold core, amber body, red wisps at the tips
       float heat = clamp(body*.75 + fil*inside*.45 - y*.35 + .05, 0., 1.);
       vec3 c = mix(vec3(.55,.06,.01), vec3(1.,.34,.05), smoothstep(.0, .3, heat));
@@ -854,7 +860,7 @@ const flameMat = new THREE.ShaderMaterial({
 });
 /* each tongue is a ribbon laid along a spiral round the pot (rebuilt every
    frame), so the flames twist up and round it instead of standing straight */
-const FSEG = 22;
+const FSEG = 60;
 const flames = [];
 for (let i = 0; i < 30; i++) {
   const a = i / 30 * TAU + rnd() * .25;
@@ -987,7 +993,7 @@ const G = GLAZES.length;
 const N = 72, RIM = 16, INNER = 64, FIL = 8, FLOORN = 10;
 const P = 1 + N + RIM + INNER + FIL + FLOORN;
 const K = 160;
-const FOOT = .035, TMIN = .06;
+const FOOT = .035, TMIN = .035;
 const pot = { R: new Float32Array(N), H: 1.3, T: .45, F: .3, depth: 0, open: 0, dome: .6, wob: 1, irr: 1, V0: 0, lump: 0, rimWave: 1 };
 const pr = new Float32Array(P), py = new Float32Array(P), pnr = new Float32Array(P), pny = new Float32Array(P), PV = new Float32Array(P);
 const SEG = { outer0: 1, rim0: 1 + N, inner0: 1 + N + RIM, fil0: 1 + N + RIM + INNER, floor0: 1 + N + RIM + INNER + FIL };
@@ -1241,7 +1247,7 @@ function splat(u, v, rad, g, amount, mobileFrac = 0) {
    lands and never runs, however thick the glaze underneath already is */
 function stain(c, g, a) {
   const j = (c / SW) | 0; if (rowWax[j]) return;
-  amt[c * G + g] += a; tot[c] += a; wetG[c] = 1; glazeLive = true;
+  amt[c * G + g] += a; tot[c] += a; wetG[c] = Math.max(wetG[c], .18); glazeLive = true;
 }
 function dab(u, v, rad, g, amount, ringy) {
   const jc = clamp(Math.round(v * SH - .5), 0, SH - 1), j0 = v * SH - .5, R2 = rad * (ringy ? 1.3 : 1.6), span = Math.ceil(R2 / rowDs[jc]) + 1;
@@ -2091,7 +2097,7 @@ function shapeStep(dt) {
   if (S.mode === 'rim') {
     const Ht = clamp(S.H0 + (p.y - S.y0), .9, 4.6);
     pot.H = damp(pot.H, Ht, 5, dt);
-    const rt = clamp(ax - S.off * decay, pot.T + .1, 2.4);
+    const rt = clamp(ax - S.off * (S.inside ? 1 : decay), pot.T + .1, 2.4);
     S.pull = rt - pot.R[N - 1];
     const k = 1 - Math.exp(-6 * dt);
     for (let i = 0; i < N; i++) { const w = Math.exp(-(((N - 1 - i) / (N * .17)) ** 2)); pot.R[i] += (rt - pot.R[i]) * w * k; }
@@ -2111,12 +2117,15 @@ function shapeStep(dt) {
   for (let i = N - 2; i >= 0; i--) R[i] = clamp(R[i], R[i + 1] - maxd, R[i + 1] + maxd);
   R[0] = clamp(R[0], .55, 2.1);
   for (let i = 1; i < N; i++) R[i] = clamp(R[i], pot.T + .1, 2.4);
-  // the wall only ever gets thinner: pulling outward squeezes it thin quickly
-  // (the extra clay comes off as slurry), lifting the rim stretches it a little,
-  // and pushing back in narrows the pot without fattening the wall again
+  // the wall only thins when you pull outward from inside the opening, the
+  // way a thrower draws the wall out between their fingers. Pushing in from
+  // outside, lifting or lowering the rim never changes the thickness
   let T = pot.T;
-  if (S.pull > .015) T = TMIN + (T - TMIN) * Math.exp(-clamp(S.pull, 0, 1) * 5.5 * dt);
-  if (pot.H > prevH) T = TMIN + (T - TMIN) * (prevH / pot.H);
+  if (S.mode === 'rim' && S.inside) {
+    const out = Math.max(0, ax - (S.ax ?? ax));
+    if (out > 0 || S.pull > .01) T = TMIN + (T - TMIN) * Math.exp(-(out * 7 + Math.max(0, S.pull) * 3 * dt));
+  }
+  S.ax = ax;
   pot.T = Math.max(TMIN, T); pot.V0 = volume(pot.T);
   for (let i = 1; i < N; i++) if (R[i] < pot.T + .1) R[i] = pot.T + .1;
   pot.depth = pot.H - pot.F;
@@ -2146,8 +2155,8 @@ function shapeDown() {
   const p = potPlanePoint(input.x, input.y); if (!p) return;
   const ax = Math.abs(p.x), top = pot.H;
   S.mode = null; S.held = 0;
-  if (p.y > top * .8 - .05 && p.y < top + 1.6 && ax < pot.R[N - 1] + 1.3) { S.mode = 'rim'; S.off = ax - pot.R[N - 1]; }
-  else if (p.y > -.9 && p.y < top && Math.abs(ax - Rat(clamp(p.y, 0, top))) < 1.3) { S.mode = 'wall'; S.off = ax - Rat(clamp(p.y, 0, top)); }
+  if (p.y > top * .8 - .05 && p.y < top + 1.6 && ax < pot.R[N - 1] + 1.3) { S.mode = 'rim'; S.off = ax - pot.R[N - 1]; S.inside = ax < pot.R[N - 1] - pot.T * .5; S.ax = ax; }
+  else if (p.y > -.9 && p.y < top && Math.abs(ax - Rat(clamp(p.y, 0, top))) < 1.3) { S.mode = 'wall'; S.off = ax - Rat(clamp(p.y, 0, top)); S.inside = false; }
   if (S.mode) { S.interacted = true; S.H0 = pot.H; S.y0 = p.y; }
 }
 
@@ -2278,7 +2287,9 @@ function fireStep(dt) {
     const pathAt = (sv, out) => {
       const y = sv * hh;
       const curl = smooth(pot.H * .8, pot.H + 1.6, y);              // above the rim the flames lean in over the mouth
-      const rad = (Rat(Math.min(Math.max(y, .02), pot.H)) + .18) * u.r * (1 - .55 * curl);
+      // a softened outline of the pot, so the path never kinks at the rim or the foot
+      const yc = t => Rat(clamp(t, .02, pot.H));
+      const rad = ((yc(y - .35) + yc(y) * 2 + yc(y + .35)) * .25 + .18) * u.r * (1 - .55 * curl);
       const ang = u.a + spinA * u.sp * .5 + sv * u.tw * (.6 + .4 * life)
         + Math.sin(time * 3.1 * u.sp + sv * 5 + u.ph) * .12 * sv;       // flutter
       return out.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
@@ -2287,7 +2298,7 @@ function fireStep(dt) {
       const sv = k / FSEG;
       pathAt(sv, P0); pathAt(Math.min(1, sv + 1 / FSEG), P1);
       tan.subVectors(P1, P0); if (k === FSEG) { pathAt(sv - 1 / FSEG, P1); tan.subVectors(P0, P1); }
-      tan.normalize(); toCam.copy(camera.position).sub(P0).normalize();
+      tan.normalize(); tan.y += 1.1; tan.normalize(); toCam.copy(camera.position).sub(P0).normalize();   // stay broad to the eye, never edge-on
       side.crossVectors(tan, toCam).normalize().multiplyScalar(half);
       const o = k * 6; pa[o] = P0.x - side.x; pa[o + 1] = P0.y - side.y; pa[o + 2] = P0.z - side.z; pa[o + 3] = P0.x + side.x; pa[o + 4] = P0.y + side.y; pa[o + 5] = P0.z + side.z;
     }
@@ -2490,7 +2501,7 @@ window.__clay = {
    Data (artifact db): shelf/<user> {items:[{pid,at,thumb,spin,n,sz}]},
    likes/<user> {pids:[...]}; images go through artifact assets.
    ========================================================================== */
-const SPIN_N = 36, SPIN_COLS = 6, SPIN_S = 256;
+const SPIN_N = 36, SPIN_COLS = 6, SPIN_S = 448;
 const SHF = { db: null, assets: null, me: null, people: new Map(), likes: new Map(), mine: [], open: false, sort: 'recent', ready: false, saving: false, shelvedPot: false, focus: null };
 const shelfEl = $('#shelf'), shRows = $('#shRows'), shCount = $('#shCount'), shView = $('#shView'), shCv = $('#shView canvas');
 const ID_OK = /^[A-Za-z0-9_-]{6,80}$/;
@@ -2498,32 +2509,29 @@ const blobURL = id => ID_OK.test(id || '') ? '/_blob/' + id : '';
 
 /* ---------- turntable capture ---------- */
 const nextFrame = () => new Promise(r => requestAnimationFrame(r));
-async function capturePot() {
-  const dpr = renderer.getPixelRatio(), vw = SPIN_S / dpr, cv = renderer.domElement;
-  const W = SPIN_S * SPIN_COLS, Hh = SPIN_S * Math.ceil(SPIN_N / SPIN_COLS);
+// render views of the pot alone, each twice (over black, over white), drawn
+// supersampled from the live canvas into 2D canvases, then matted to alpha
+async function shootPot(cam, n, cols, FR, angle) {
+  const cv = renderer.domElement, dpr = renderer.getPixelRatio();
+  const ss = clamp(Math.floor(Math.min(cv.width, cv.height) / FR), 1, 2), R = Math.min(FR * ss, cv.width, cv.height);
+  const W = FR * cols, Hh = FR * Math.ceil(n / cols);
   const black = document.createElement('canvas'), white = document.createElement('canvas');
   black.width = white.width = W; black.height = white.height = Hh;
   const cb = black.getContext('2d', { willReadFrequently: true }), cw = white.getContext('2d', { willReadFrequently: true });
-  // frame the pot from the player's side, a little above, so the light falls as it did
-  const size = Math.max(pot.H, 2 * maxR() + .2) + .3;
-  const cam = new THREE.PerspectiveCamera(24, 1, .1, 120);
-  const ctr = new THREE.Vector3(); wob.getWorldPosition(ctr); ctr.y += pot.H * .5;
-  const dir = camera.position.clone().sub(ctr); dir.y = 0; dir.normalize();
-  const dist = size * .58 / Math.tan(THREE.MathUtils.degToRad(12)), el = .34;
-  cam.position.copy(ctr).addScaledVector(dir, Math.cos(el) * dist); cam.position.y += Math.sin(el) * dist; cam.lookAt(ctr);
-  const spin0 = spinner.rotation.y;
-  for (let k = 0; k < SPIN_N; k += 4) {
+  for (const c of [cb, cw]) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; }
+  const spin0 = spinner.rotation.y, bk = new THREE.Color(0, 0, 0), wh = new THREE.Color(1, 1, 1);
+  for (let k = 0; k < n; k += 3) {
     await nextFrame();
     const hidden = [];
     scene.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.visible && o !== potMesh && o !== bottomDisc) { o.visible = false; hidden.push(o); } });
     const bg = scene.background, fog = scene.fog; scene.fog = null;
-    const ac = renderer.autoClear; renderer.autoClear = true;
-    renderer.setScissorTest(true); renderer.setViewport(0, 0, vw, vw); renderer.setScissor(0, 0, vw, vw);
-    for (let j = k; j < Math.min(SPIN_N, k + 4); j++) {
-      spinner.rotation.y = spin0 + j / SPIN_N * TAU; spinner.updateMatrixWorld(true);
-      const x = (j % SPIN_COLS) * SPIN_S, y = Math.floor(j / SPIN_COLS) * SPIN_S, sy = cv.height - SPIN_S;
-      scene.background = new THREE.Color(0, 0, 0); renderer.render(scene, cam); cb.drawImage(cv, 0, sy, SPIN_S, SPIN_S, x, y, SPIN_S, SPIN_S);
-      scene.background = new THREE.Color(1, 1, 1); renderer.render(scene, cam); cw.drawImage(cv, 0, sy, SPIN_S, SPIN_S, x, y, SPIN_S, SPIN_S);
+    const ac = renderer.autoClear; renderer.autoClear = true; renderer.setRenderTarget(null);
+    renderer.setScissorTest(true); renderer.setViewport(0, 0, R / dpr, R / dpr); renderer.setScissor(0, 0, R / dpr, R / dpr);
+    for (let j = k; j < Math.min(n, k + 3); j++) {
+      spinner.rotation.y = spin0 + angle(j); spinner.updateMatrixWorld(true);
+      const x = (j % cols) * FR, y = Math.floor(j / cols) * FR, sy = cv.height - R;
+      scene.background = bk; renderer.render(scene, cam); cb.drawImage(cv, 0, sy, R, R, x, y, FR, FR);
+      scene.background = wh; renderer.render(scene, cam); cw.drawImage(cv, 0, sy, R, R, x, y, FR, FR);
     }
     renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.autoClear = ac;
     scene.background = bg; scene.fog = fog; spinner.rotation.y = spin0; spinner.updateMatrixWorld(true);
@@ -2537,15 +2545,30 @@ async function capturePot() {
     b[i] = Math.min(255, b[i] / a); b[i + 1] = Math.min(255, b[i + 1] / a); b[i + 2] = Math.min(255, b[i + 2] / a); b[i + 3] = Math.round(a * 255);
   }
   cb.putImageData(B, 0, 0);
-  // the still is cropped tight to the pot, so it stands right on the plank
-  let x0 = SPIN_S, x1 = 0, y0 = SPIN_S, y1 = 0;
-  for (let y = 0; y < SPIN_S; y++) for (let x = 0; x < SPIN_S; x++) if (b[(y * W + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = SPIN_S - 1; }
-  const cw0 = x1 - x0 + 1, ch0 = y1 - y0 + 1, up = Math.min(2, 320 / Math.max(cw0, ch0));
-  const thumb = document.createElement('canvas'); thumb.width = Math.round(cw0 * up); thumb.height = Math.round(ch0 * up);
-  const tc = thumb.getContext('2d'); tc.imageSmoothingQuality = 'high'; tc.drawImage(black, x0, y0, cw0, ch0, 0, 0, thumb.width, thumb.height);
+  return { canvas: black, data: b, W };
+}
+function potCam(el, size) {
+  const cam = new THREE.PerspectiveCamera(24, 1, .1, 120);
+  const ctr = new THREE.Vector3(); wob.getWorldPosition(ctr); ctr.y += pot.H * .5;
+  const dir = camera.position.clone().sub(ctr); dir.y = 0; dir.normalize();
+  const dist = size * .58 / Math.tan(THREE.MathUtils.degToRad(12));
+  cam.position.copy(ctr).addScaledVector(dir, Math.cos(el) * dist); cam.position.y += Math.sin(el) * dist; cam.lookAt(ctr);
+  return cam;
+}
+async function capturePot() {
+  const size = Math.max(pot.H, 2 * maxR() + .2) + .3;
+  // the still: at eye level, as a pot really sits on a shelf, rim just showing
+  const st = await shootPot(potCam(.09, size), 1, 1, 512, () => 0);
+  let x0 = 512, x1 = 0, y0 = 512, y1 = 0; const d = st.data;
+  for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) if (d[(y * 512 + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = 511; }
+  const cw0 = x1 - x0 + 1, ch0 = y1 - y0 + 1;
+  const thumb = document.createElement('canvas'); thumb.width = cw0; thumb.height = ch0;
+  thumb.getContext('2d').drawImage(st.canvas, x0, y0, cw0, ch0, 0, 0, cw0, ch0);
+  // the turntable: from a little above, all the way round
+  const sp = await shootPot(potCam(.3, size), SPIN_N, SPIN_COLS, SPIN_S, j => j / SPIN_N * TAU);
   const toBlob = c => new Promise(r => c.toBlob(r, 'image/webp', .9));
-  return { atlas: await toBlob(black), thumb: await toBlob(thumb), sz: size, th: ch0 / SPIN_S, ar: cw0 / ch0 };
+  return { atlas: await toBlob(sp.canvas), thumb: await toBlob(thumb), sz: size, th: ch0 / 512, ar: cw0 / ch0, fs: SPIN_S };
 }
 
 /* ---------- saving ---------- */
@@ -2560,7 +2583,7 @@ async function addToShelf() {
     const snap = await ref.get();
     const items = snap.exists ? [...((snap.data() || {}).items || [])] : [];
     const pid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    items.push({ pid, at: Date.now(), thumb: t.id, spin: s.id, n: SPIN_N, sz: +cap.sz.toFixed(2), th: +cap.th.toFixed(3), ar: +cap.ar.toFixed(3) });
+    items.push({ pid, at: Date.now(), thumb: t.id, spin: s.id, n: SPIN_N, sz: +cap.sz.toFixed(2), th: +cap.th.toFixed(3), ar: +cap.ar.toFixed(3), fs: cap.fs });
     await ref.set({ items });
     SHF.shelvedPot = true; SHF.focus = pid; sfx.chime?.(1); buzz(15);
     btn.classList.remove('busy');
@@ -2583,7 +2606,7 @@ let shCache = new Map();
 function renderShelf() {
   if (!SHF.open) return;
   const list = allPieces();
-  shCount.textContent = list.length.toLocaleString();
+  shCount.querySelector('b').textContent = list.length.toLocaleString(); shCount.querySelector('span').textContent = list.length === 1 ? 'piece created' : 'pieces created';
   const cols = Math.max(2, Math.min(6, Math.floor(shRows.clientWidth / 165)));
   const frag = document.createDocumentFragment(), liked = new Set(myLikes());
   const nextCache = new Map();
@@ -2639,9 +2662,14 @@ function closeShelf() {
 }
 $('#shClose').onclick = closeShelf;
 $('#shelfBtn').onclick = openShelf;
-for (const b of shelfEl.querySelectorAll('[data-sort]')) b.onclick = () => {
-  SHF.sort = b.dataset.sort; for (const o of shelfEl.querySelectorAll('[data-sort]')) o.classList.toggle('on', o === b); shRows.scrollTop = 0; renderShelf();
+const shFilter = $('#shFilter'), shMenu = $('#shMenu');
+shFilter.onclick = e => { e.stopPropagation(); const open = shMenu.classList.toggle('open'); shFilter.setAttribute('aria-expanded', open); };
+for (const b of shMenu.querySelectorAll('[data-sort]')) b.onclick = () => {
+  SHF.sort = b.dataset.sort; for (const o of shMenu.querySelectorAll('[data-sort]')) o.setAttribute('aria-checked', o === b);
+  shFilter.querySelector('span').textContent = b.textContent; shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false);
+  shRows.scrollTop = 0; renderShelf();
 };
+shelfEl.addEventListener('click', e => { if (!shMenu.contains(e.target)) { shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && SHF.open) { view.pid ? closePiece() : closeShelf(); } });
 
 /* ---------- turning a piece by hand ---------- */
@@ -2649,9 +2677,9 @@ const view = { pid: null, img: null, a: 0, v: 0, drag: false, x: 0, raf: 0, n: S
 const vctx = shCv.getContext('2d');
 function openPiece(pid) {
   const p = allPieces().find(q => q.pid === pid); if (!p || !blobURL(p.spin)) return;
-  view.pid = pid; view.n = p.n || SPIN_N; view.a = 0; view.v = .35; view.idle = 0;
+  view.pid = pid; view.n = p.n || SPIN_N; view.fs = p.fs || 256; view.a = 0; view.v = .35; view.idle = 0;
   shView.classList.remove('hide'); shView.classList.add('loading');
-  const dpr = Math.min(2, devicePixelRatio || 1), s = Math.min(innerWidth * .86, innerHeight * .62, 520);
+  const dpr = Math.min(2, devicePixelRatio || 1), s = Math.min(innerWidth * .86, innerHeight * .64, 480);
   shCv.width = shCv.height = Math.round(s * dpr); shCv.style.width = shCv.style.height = s + 'px';
   // the still shows at once; the turntable takes over when it has loaded
   const still = new Image(); still.src = blobURL(p.thumb); still.onload = () => { if (view.pid === pid && !view.img) drawStill(still); };
@@ -2669,8 +2697,8 @@ function openPiece(pid) {
 }
 function drawStill(img) { vctx.clearRect(0, 0, shCv.width, shCv.height); const k = .62 * shCv.width / Math.max(img.width, img.height); vctx.drawImage(img, (shCv.width - img.width * k) / 2, (shCv.height - img.height * k) / 2, img.width * k, img.height * k); }
 function drawSpin() {
-  const n = view.n, f = ((Math.round(view.a * n) % n) + n) % n, sx = (f % SPIN_COLS) * SPIN_S, sy = Math.floor(f / SPIN_COLS) * SPIN_S;
-  vctx.clearRect(0, 0, shCv.width, shCv.height); vctx.drawImage(view.img, sx, sy, SPIN_S, SPIN_S, 0, 0, shCv.width, shCv.height);
+  const n = view.n, F = view.fs, f = ((Math.round(view.a * n) % n) + n) % n, sx = (f % SPIN_COLS) * F, sy = Math.floor(f / SPIN_COLS) * F;
+  vctx.imageSmoothingQuality = 'high'; vctx.clearRect(0, 0, shCv.width, shCv.height); vctx.drawImage(view.img, sx, sy, F, F, 0, 0, shCv.width, shCv.height);
 }
 function closePiece() { view.pid = null; view.img = null; cancelAnimationFrame(view.raf); shView.classList.add('hide'); }
 function updateViewLike() {
