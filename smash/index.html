@@ -130,10 +130,13 @@ const bubbles = n => (c, d, w, h) => {
     c.fillStyle = '#7d8783'; c.beginPath(); c.ellipse(x, y, r, r * rand(.7, 1), 0, 0, TAU); c.fill(); c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x - r * .2, y - r * .2, r * .5, 0, TAU); c.fill();
     d.fillStyle = 'rgb(120,120,120)'; d.beginPath(); d.ellipse(x, y, r, r * .85, 0, 0, TAU); d.fill(); }
 };
-function glass(tint, base, edge = .92, maps = null) {
+function glass(tint, base, edge = .92, maps = null, opt = {}) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .02, metalness: 0, ior: 1.5, specularIntensity: 1, envMapIntensity: 2,
     iridescence: .2, iridescenceIOR: 1.33, iridescenceThicknessRange: [220, 620], transparent: true, depthWrite: false });
   if (maps) { m.map = maps.map; m.alphaMap = maps.dens; }
+  // silvered glass reflects in its own colour; a rainbow skin for the iridescent ones
+  if (opt.metal) { m.metalness = opt.metal; m.color.set(tint); m.roughness = opt.rough ?? .05; }
+  if (opt.iri != null) m.iridescence = opt.iri;
   m.userData = { fade: { value: 1 }, tint, base };
   // premultiplied: the tinted body lets the room through, the reflections are added on top at full strength
   m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor;
@@ -203,6 +206,9 @@ function mid(part, u, v) {
   if (l < 1e-14) { n = ref; l = Math.hypot(n[0], n[1], n[2]) || 1; }
   if (n[0] * ref[0] + n[1] * ref[1] + n[2] * ref[2] < 0) l = -l;
   m = { p: [p[0], p[1], p[2]], n: [n[0] / l, n[1] / l, n[2] / l], t: p[3] };
+  if (part.xf) { const e = part.xf, q = m.p, w = m.n;   // a part can be laid down as a whole (ornaments lie on their side)
+    m = { p: [e[0] * q[0] + e[4] * q[1] + e[8] * q[2] + e[12], e[1] * q[0] + e[5] * q[1] + e[9] * q[2] + e[13], e[2] * q[0] + e[6] * q[1] + e[10] * q[2] + e[14]],
+      n: [e[0] * w[0] + e[4] * w[1] + e[8] * w[2], e[1] * w[0] + e[5] * w[1] + e[9] * w[2], e[2] * w[0] + e[6] * w[1] + e[10] * w[2]], t: m.t, lp: q }; }
   part.cache.set(k, m); return m;
 }
 function gridTris(part) {
@@ -370,171 +376,145 @@ function vessel(wall, t, scale, o = {}) {
   const tb = o.bottomT ?? t;
   return [[0.0006, tb / 2, tb], [pts[0][0] * .55, tb / 2, tb], [pts[0][0] * .92, floorY * .8, (tb + t) / 2], ...pts.slice(1)];
 }
-const cylUV = H => (u, v, m) => [u * 2, m.p[1] / H];
-const planUV = R => (u, v, m) => [.5 + m.p[0] / (2 * R), .5 - m.p[2] / (2 * R)];
+const cylUV = H => (u, v, m) => [u * 2, (m.lp || m.p)[1] / H];
+const planUV = R => (u, v, m) => [.5 + (m.lp || m.p)[0] / (2 * R), .5 - (m.lp || m.p)[2] / (2 * R)];
 const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const band = (y, a, b, f) => smooth01((y - a) / f) * smooth01((b - y) / f);
 const angTo = (th, a) => Math.atan2(Math.sin(th - a), Math.cos(th - a));
 const ONE = { outer: 0, inner: 0, edge: 0, rim: 0 }, TWO = { outer: 1, inner: 1, edge: 1, rim: 1 };
 function makeKinds() {
   const K = {};
-  // hand-blown: a slender bottle with a little shoulder and an open neck, a few seed bubbles caught in the wall
-  const budBottle = (tint, base, pal, pitch, seeds, H0 = 225) => () => {
-    const sc = .001, t = .0031, H = H0 * sc;
-    const k = H0 / 225, wall = [[0, 29], [3, 31], [10, 31.6], [60, 31.2], [110, 30.2], [132 * k, 28.6], [150 * k, 22], [165 * k, 15.6], [178 * k, 13], [(H0 - 10), 12.2], [H0 - 4, 13.2], [H0, 13.4]];
-    const pts = vessel(wall, t, sc, { bottomT: .0075 });
-    const g = glass(tint, base, .94, seeds ? glassMaps(512, 512, bubbles(seeds)) : null);
-    const ph = rand(TAU), fx = (th, y, r) => r * (.014 * Math.sin(2 * th + ph) + .006 * Math.sin(3 * th - ph)) * smooth01(y / .03);
-    return { parts: [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, nu: 90 })], mats: [g], glass: true, tint, R: .032, H, pal, edgeCol: pal[2], pitch };
+  // every ornament is blown thin and lies on its side on the table, the way you'd tip them out of the box.
+  // A profile of revolution [[outer radius, y], ...] runs from the bottom tip up to the neck; the neck wears a gold cap or a glass loop
+  const GOLD = () => { const m = new THREE.MeshPhysicalMaterial({ color: '#c9a456', metalness: 1, roughness: .26, envMapIntensity: 1.5, transparent: true });
+    m.userData = { metal: true, tint: '#c9a456' }; return m; };
+  const ballProf = (R, neckR = .0062) => { const out = [], fe = Math.acos(neckR * 1.1 / R);
+    for (let i = 0; i <= 16; i++) { const f = -Math.PI / 2 + i / 16 * (Math.PI / 2 + fe); out.push([Math.max(.0006, R * Math.cos(f)), R + R * Math.sin(f)]); }
+    const top = out[out.length - 1][1]; out.push([neckR, top + .0025], [neckR, top + .005]); return out; };
+  const ornament = o => (yaw = rand(TAU)) => {
+    const t = o.t ?? .0016, prof = o.prof, top = prof[prof.length - 1][1], H = top;
+    const ribA = o.ribs ? o.ribs[1] : 0, ribN = o.ribs ? o.ribs[0] : 0;
+    let rmax = 0, yc = 0; for (const [r, y] of prof) if (r > rmax) { rmax = r; yc = y; }
+    const rest = rmax * (1 + Math.max(0, ribA)) + .0003;
+    const lay = pre => { const m = new THREE.Matrix4().makeTranslation(0, rest, 0).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeRotationZ(-Math.PI / 2))
+      .multiply(new THREE.Matrix4().makeTranslation(0, -yc, 0)).multiply(new THREE.Matrix4().makeRotationY(pre)); return m.elements.slice(); };
+    const pts = prof.map(([r, y]) => [Math.max(.0006, r - t / 2), y, t]);
+    const fx = (th, y, r) => (ribN ? r * ribA * Math.cos(th * ribN) * smooth01(y / (H * .2)) * smooth01((top - y) / (H * .18)) : 0) + (o.fx ? o.fx(th, y, r) : 0);
+    const body = o.mat(H);
+    const mats = [body];
+    const parts = [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, nu: o.nu || (ribN ? Math.max(120, ribN * 8) : 104), nv: o.nv || 44, xf: lay(0) })];
+    const cyl = cylUV(H);
+    if (o.cap === 'loop') {
+      // hand-blown: the neck is drawn out and turned back on itself into a little glass loop
+      const lr = o.loopR || .0105;
+      parts.push(tube([[-.0014, top - .0012, 0], [-lr, top + lr * 1.5, 0], [lr, top + lr * 1.5, 0], [.0014, top - .0012, 0]], .0027, { mats: ONE, uvO: cyl, uvI: cyl, nu: 30, nv: 12, xf: lay(Math.PI / 2) }));
+    } else {
+      // a pressed gold cap with a crown of little petals, and its wire ring
+      mats.push(GOLD()); const nr = prof[prof.length - 1][0], CM = TWO, cy = top - .0045;
+      const capFx = (th, y, r) => r * .1 * Math.max(0, Math.cos(th * 12)) * smooth01((cy + .003 - y) / .003);
+      parts.push(lathe([[.0006, cy + .0098, .0008], [nr * .7, cy + .0098, .0008], [nr + .0011, cy + .0088, .0008], [nr + .0013, cy + .005, .0008], [nr + .0016, cy, .0008]],
+        { mats: CM, uvO: cyl, uvI: cyl, fx: capFx, nu: 72, nv: 10, smooth: 1, whole: true, xf: lay(0) }));
+      parts.push(tube([[-.0026, cy + .0094, 0], [-.0048, cy + .0175, 0], [.0048, cy + .0175, 0], [.0026, cy + .0094, 0]], .0011, { mats: CM, uvO: cyl, uvI: cyl, nu: 24, nv: 8, whole: true, xf: lay(Math.PI / 2) }));
+    }
+    const R = Math.max(rmax, (top + .012) / 2 + Math.abs(top / 2 - yc) * .5);
+    return { parts, mats, glass: true, orn: true, tint: o.tint, R, H: rest * 2, footR: rmax * .42, rmax, pal: o.pal, edgeCol: o.pal[2], pitch: o.pitch };
   };
-  K.bottleAmber = budBottle('#c8661a', .56, ['#cc7428', '#7e3a08', '#f2c99a', '#e09a52'], 1.05, 26);
-  K.bottleTeal = budBottle('#2b9aa6', .5, ['#33a3ae', '#126a74', '#bfeaee', '#78cbd3'], 1.08, 22, 232);
-  K.bottleOlive = budBottle('#7f9c3c', .5, ['#88a347', '#4b6420', '#dbe8b8', '#aec27a'], 1.02, 24, 228);
-  K.bottleClear = budBottle('#bfcfc8', .3, ['#e8efec', '#a9b9b2', '#ffffff', '#cfdcd6'], 1.12, 70, 222);
-  // a tall green wine bottle: a deep punt, long shoulders, a ring at the lip
-  K.bottleWine = () => {
-    const H = .3;
-    const pts = [[.0006, .033, .005], [.012, .029, .005], [.022, .016, .005], [.029, .005, .005], [.033, .0024, .0046], [.0357, .008, .0036], [.0362, .04, .0034], [.0362, .186, .0034],
-      [.0345, .205, .0034], [.028, .222, .0034], [.0185, .238, .0034], [.0132, .252, .0036], [.0125, .284, .0036], [.0142, .2875, .0046], [.0143, .2975, .0046], [.0123, .3, .004]];
-    const g = glass('#4f8526', .6, .96);
-    return { parts: [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), nu: 96 })], mats: [g], glass: true, tint: '#4f8526', R: .037, H, pal: ['#5b9230', '#2f5a12', '#cfe6b4', '#8ab862'], edgeCol: '#cfe6b4', pitch: .82 };
+  // maps: the colour of the glass (white is the tint itself) and, in the second canvas, how dense it is
+  const fill = (g, col) => { g.fillStyle = col; g.fillRect(0, 0, g.canvas.width, g.canvas.height); };
+  const mottle = (n, dark) => (c, d, w, h) => {
+    // silvered glass: the mirror is never quite whole, it clouds and freckles where the silver thinned
+    for (let i = 0; i < n; i++) { const x = rand(w), y = rand(h), r = rand(.6, 3.2) * (Math.random() < .06 ? 4 : 1);
+      c.globalAlpha = rand(.25, .8); c.fillStyle = dark; c.beginPath(); c.ellipse(x, y, r, r * rand(.5, 1), rand(TAU), 0, TAU); c.fill(); }
+    c.globalAlpha = 1;
   };
-  // a clear blown pitcher with soft optic ribs, a cobalt-and-white twisted rim and a cobalt handle
-  K.pitcher = () => {
-    const sc = .001, t = .0034, H = .186;
-    const wall = [[0, 52], [3, 57], [15, 70], [45, 80], [75, 77], [110, 66], [135, 60], [155, 60], [172, 63], [186, 66.5]];
-    const pts = vessel(wall, t, sc, { bottomT: .0075 });
-    const body = glass('#c3d2cc', .27, .95, glassMaps(1024, 512, (c, d, w, h) => {
-      bubbles(60)(c, d, w, h);
-      // the rim: a band of cobalt with a few milk-white threads twisted through it
-      const y0 = h * .055;
-      c.fillStyle = '#1c3cb0'; c.fillRect(0, 0, w, y0); d.fillStyle = 'rgb(205,205,205)'; d.fillRect(0, 0, w, y0);
-      for (let x = -h; x < w + h; x += rand(14, 40)) { const lw = rand(1.2, 4.5), sk = rand(1.3, 2);
-        c.strokeStyle = Math.random() < .25 ? '#6f8ff0' : '#f4f6fb'; d.strokeStyle = 'rgb(225,225,225)';
-        for (const g of [c, d]) { g.lineWidth = lw; g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x - y0 * sk * .4, y0 * .5, x - y0 * sk, y0); g.stroke(); } }
-      const gr = d.createLinearGradient(0, y0 * .75, 0, y0 * 1.2); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); d.fillStyle = gr; d.fillRect(0, y0 * .75, w, y0 * .5);
-    }, true));
-    const plain = glass('#c3d2cc', .3, .95);
-    const twist = glass('#ffffff', .6, .96, glassMaps(256, 512, (c, d, w, h) => {
-      // a cobalt rod with milk-white threads wound loosely through it
-      c.fillStyle = '#1a39ad'; c.fillRect(0, 0, w, h); d.fillStyle = 'rgb(185,185,185)'; d.fillRect(0, 0, w, h);
-      for (let k = 0; k < 7; k++) { const x0 = rand(-w, w), lw = rand(3, 12), wob = rand(10, 40), ph = rand(TAU), white = Math.random() < .7;
-        c.strokeStyle = white ? '#f3f5fb' : '#5f80ea'; d.strokeStyle = white ? 'rgb(230,230,230)' : 'rgb(170,170,170)';
-        for (const g of [c, d]) for (const off of [-w, 0, w, 2 * w]) { g.lineWidth = lw; g.beginPath();
-          for (let y = -10; y <= h + 10; y += 8) g.lineTo(x0 + off + y * .45 + Math.sin(y * .02 + ph) * wob, y); g.stroke(); } }
-    }));
-    twist.userData.tint = '#1f3fb6';
-    const fx = (th, y) => { const sp = Math.exp(-((angTo(th, 0) / .4) ** 2)) * smooth01((y - .13) / .056) ** 2;
-      return .0016 * Math.cos(th * 14) * band(y, .008, .14, .03) + .017 * sp; };
-    const fy = (th, y) => .006 * Math.exp(-((angTo(th, 0) / .45) ** 2)) * smooth01((y - .15) / .036);
-    const tw = (u, v) => [v, u * 3];
-    const handle = tube([[-.056, .162, 0], [-.124, .176, 0], [-.13, .072, 0], [-.074, .056, 0]], .0155, { mats: { outer: 2, inner: 2, edge: 2, rim: 2 }, uvO: tw, uvI: tw });
-    return { parts: [lathe(pts, { mats: { outer: 0, inner: 0, edge: 1, rim: 2 }, uvO: cylUV(H), uvI: cylUV(H), fx, fy, th0: 0, nu: 168 }), handle], mats: [body, plain, twist], glass: true, tint: '#b7c6d8',
-      R: .08, H, pal: ['#2448c9', '#e4ecf0', '#ffffff', '#6f8fe8'], edgeCol: '#e4ecf0', pitch: .8, extraL: .05 };
+  const frost = (n, y0 = 0, y1 = 1) => (c, d, w, h) => {
+    for (let i = 0; i < n; i++) { const y = h * rand(y0, y1), x = rand(w), r = rand(.5, 1.7);
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); const v = 200 + rand(55) | 0; d.fillStyle = `rgb(${v},${v},${v})`; d.beginPath(); d.arc(x, y, r, 0, TAU); d.fill(); }
   };
-  const wine = (tint, pal, pitch) => () => {
-    const g = glass(tint, tint === '#c9701c' ? .56 : .46), gt = glass(tint, .7);
-    const uv = cylUV(.2);
-    const foot = lathe([[0.0006, .0016, .0032], [.03, .0016, .0032], [.0335, .0018, .0026]], { mats: TWO, uvO: uv, uvI: uv, smooth: 1 });
-    const stemP = lathe([[.0034, .003, .0068], [.0019, .011, .0038], [.00165, .06, .0033], [.0032, .0685, .0064]], { mats: TWO, uvO: uv, uvI: uv, nu: 20, smooth: 1 });
-    const bowl = lathe([[.0035, .0705, .006], [.012, .0712, .004], [.022, .0742, .0026], [.031, .0792, .0022], [.0365, .087, .0022], [.0385, .1, .0022], [.0395, .14, .0022], [.0408, .205, .0021]], { mats: ONE, uvO: uv, uvI: uv });
-    return { parts: [foot, stemP, bowl], mats: [g, gt], glass: true, tint, R: .041, H: .205, pal, pitch, edgeCol: pal[2] };
+  const gradNeck = (col, from = .55) => (c, d, w, h) => {
+    // colour gathered at the neck, thinning to clear as the bubble was blown out
+    let gr = c.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, col); gr.addColorStop(.12, '#ffffff'); gr.addColorStop(from, '#ffffff'); gr.addColorStop(1, col); c.fillStyle = gr; c.fillRect(0, 0, w, h);
+    gr = d.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgb(90,90,90)'); gr.addColorStop(.12, 'rgb(0,0,0)'); gr.addColorStop(from, 'rgb(0,0,0)'); gr.addColorStop(1, 'rgb(120,120,120)'); d.fillStyle = gr; d.fillRect(0, 0, w, h);
   };
-  K.wineSlate = wine('#6f929c', ['#87a6ae', '#45656f', '#d5e4e7', '#a9c2c8'], 1);
-  K.wineRose = wine('#cf7392', ['#d98ba3', '#9c4766', '#f6d8e2', '#e8b3c4'], 1.08);
-  const tumbler = (tint, pal, pitch) => () => {
-    const g = glass(tint, .44), gt = glass(tint, .74);
-    const uv = cylUV(.12);
-    const cap = lathe([[0.0006, .002, .004], [.025, .002, .004]], { mats: TWO, uvO: uv, uvI: uv, smooth: 0 });
-    const base = lathe([[.0128, .002, .0256], [.0115, .012, .023], [.0094, .024, .0188], [.0098, .031, .0196]], { mats: TWO, uvO: uv, uvI: uv, smooth: 1 });
-    const cup = lathe([[.0035, .0325, .007], [.015, .033, .005], [.026, .036, .003], [.035, .044, .0026], [.0395, .058, .0025], [.041, .08, .0025], [.0418, .122, .0024]], { mats: ONE, uvO: uv, uvI: uv });
-    return { parts: [cap, base, cup], mats: [g, gt], glass: true, tint, R: .042, H: .122, pal, pitch, edgeCol: pal[2] };
+
+  // a deep cobalt bauble, silvered inside so it shines like a little mirror
+  K.ballCobalt = ornament({ prof: ballProf(.031), tint: '#1d3d9a', pal: ['#2b52c4', '#14286e', '#a9bcf2', '#5f82e0'], pitch: 1.2,
+    mat: () => glass('#1d3d9a', .86, .98, glassMaps(512, 256, mottle(90, '#0a1430')), { metal: .8, rough: .05 }) });
+  // bottle-green, ribbed like a melon, a soft sheen rather than a mirror
+  K.ballGreenRib = ornament({ prof: ballProf(.035), ribs: [16, .035], tint: '#24673d', pal: ['#2f7d4c', '#123d22', '#b9e2c4', '#5ea777'], pitch: 1.12,
+    mat: () => glass('#24673d', .78, .98, null, { metal: .45, rough: .08 }) });
+  // clear glass with a rainbow skin, like a soap bubble
+  K.ballIri = ornament({ prof: ballProf(.033), tint: '#cfe3ea', pal: ['#e6f2f6', '#9fc0cc', '#ffffff', '#c7dde8'], pitch: 1.22,
+    mat: () => glass('#c9dfe6', .3, .96, null, { iri: 1 }) });
+  // a long teal finial, frosted on its shoulders
+  K.finialTeal = ornament({ prof: [[.0006, 0], [.0035, .018], [.0085, .046], [.015, .074], [.0215, .097], [.0245, .11], [.0238, .121], [.0185, .131], [.0105, .138], [.0064, .1415], [.0062, .146]], tint: '#2b8fa3', pal: ['#3aa3b6', '#13596a', '#c4ecf3', '#76c6d4'], pitch: 1.18,
+    mat: H => glass('#2b8fa3', .74, .98, glassMaps(256, 512, frost(1800, .0, .42)), { metal: .55, rough: .06 }) });
+  // a slender icicle of sea-green glass
+  K.icicle = ornament({ prof: [[.0006, 0], [.003, .025], [.0072, .06], [.0122, .098], [.0158, .124], [.0162, .133], [.0128, .144], [.0076, .151], [.0058, .1535], [.0056, .158]], tint: '#1fa38c', pal: ['#2bb59c', '#0d6152', '#c2f0e6', '#6fd2bf'], pitch: 1.3, t: .0014,
+    mat: () => glass('#1fa38c', .7, .98, null, { metal: .5, rough: .04 }) });
+  // a pale aqua onion, iridescent, with a little point at the bottom
+  K.onionAqua = ornament({ prof: [[.0006, 0], [.0022, .003], [.006, .0075], [.016, .014], [.027, .022], [.0335, .031], [.0335, .039], [.027, .048], [.016, .057], [.0095, .064], [.0062, .0685], [.006, .072]], tint: '#9fd3da', pal: ['#b7e1e6', '#5e9ea7', '#f0fbfc', '#8fcbd3'], pitch: 1.2,
+    mat: () => glass('#a9d8de', .3, .92, null, { iri: .9 }) });
+  // big, clear and faintly green, with optic ribs and the colour pooled at the neck; it hangs from a glass loop
+  K.ballBlownGreen = ornament({ prof: [...ballProf(.042, .0052).slice(0, -2), [.0046, .0862], [.0038, .0905]], ribs: [26, .012], tint: '#7fbf6a', pal: ['#a7d996', '#4e8a3a', '#eef8e9', '#c7e8bb'], pitch: 1.05, cap: 'loop', nu: 220,
+    mat: H => glass('#cfe6c6', .2, .92, glassMaps(64, 512, gradNeck('#3f9a3a', .6)), { iri: .5 }) });
+  // a long blown drop, pointed at both ends, ribbed and green at the tips
+  K.dropGreen = ornament({ prof: [[.0006, 0], [.004, .007], [.012, .02], [.022, .038], [.029, .058], [.0305, .072], [.028, .088], [.021, .104], [.012, .118], [.0055, .127], [.0038, .131], [.0034, .1345]], ribs: [22, .014], tint: '#86c07a', pal: ['#a8d69c', '#4f8a44', '#eff8eb', '#c4e5ba'], pitch: 1.1, cap: 'loop', nu: 200,
+    mat: H => glass('#d6ead0', .22, .92, glassMaps(64, 512, gradNeck('#4aa043', .5)), { iri: .5 }) });
+  // a clear ball with red, aqua and milk-white canes swirled through it
+  K.swirlCandy = ornament({ prof: ballProf(.038, .0052).slice(0, -2).concat([[.0046, .0785], [.0038, .0825]]), tint: '#efe9e2', pal: ['#d6402f', '#9be0d8', '#f6f1ea', '#e8a090'], pitch: 1.12, cap: 'loop',
+    mat: () => { const g = glass('#f3efe9', .2, .9, glassMaps(512, 512, (c, d, w, h) => {
+      for (let x = -h * 2; x < w + h; x += rand(10, 24)) { const k = Math.random(), col = k < .3 ? '#cf2a1d' : k < .55 ? '#9fe2da' : k < .85 ? '#f7f3ee' : '#f0c27a', dn = k < .3 ? 190 : k < .55 ? 120 : k < .85 ? 140 : 110, lw = k < .3 ? rand(6, 14) : rand(2, 7);
+        for (const [g2, s] of [[c, col], [d, `rgb(${dn},${dn},${dn})`]]) for (const off of [-w, 0, w]) { g2.strokeStyle = s; g2.lineWidth = lw; g2.beginPath();
+          for (let y = -10; y <= h + 10; y += 6) g2.lineTo(x + off + y * 1.6 + Math.sin(y * .03) * 6, y); g2.stroke(); } } }), { iri: .2 });
+      g.userData.tint = '#d6402f'; return g; } });
+  // antique red mercury glass, clouded where the silver has aged
+  K.mercuryRed = ornament({ prof: ballProf(.036), tint: '#b5161b', pal: ['#d02a2a', '#6e0a0e', '#f3b2a8', '#e2554d'], pitch: 1.1,
+    mat: () => glass('#b5161b', .88, .98, glassMaps(512, 256, mottle(700, '#2a0405')), { metal: .78, rough: .05 }) });
+  K.onionRed = ornament({ prof: [[.0006, 0], [.0025, .004], [.0075, .009], [.018, .016], [.029, .025], [.034, .034], [.033, .043], [.025, .052], [.014, .06], [.0085, .066], [.0068, .07], [.0066, .074]], ribs: [10, .045], tint: '#b5161b', pal: ['#d02a2a', '#6e0a0e', '#f3b2a8', '#e2554d'], pitch: 1.15, nu: 140,
+    mat: () => glass('#b5161b', .88, .98, glassMaps(512, 256, mottle(500, '#2a0405')), { metal: .78, rough: .05 }) });
+  // clear glass rolled in crushed glass: an ice ball
+  K.iceBall = ornament({ prof: ballProf(.039, .0052).slice(0, -2).concat([[.0046, .0805], [.0038, .0845]]), tint: '#e6ece8', pal: ['#f3f6f4', '#b9c6bf', '#ffffff', '#d9e2dd'], pitch: 1.16, cap: 'loop',
+    mat: () => glass('#dfe7e3', .3, .95, glassMaps(512, 512, (c, d, w, h) => { bubbles(5200)(c, d, w, h); })) });
+  // clear glass, cut and gilded: fern fronds, and a fine chevron weave
+  const fronds = (c, d, w, h) => {
+    const leaf = (x, y, a, L, s) => { for (const g of [c, d]) { g.save(); g.translate(x, y); g.rotate(a); g.lineWidth = s; g.beginPath(); g.moveTo(0, 0); g.lineTo(L, 0);
+      for (let k = .15; k < 1; k += .11) { const l = L * .32 * (1 - k * .7); g.moveTo(L * k, 0); g.lineTo(L * k + l * .7, -l); g.moveTo(L * k, 0); g.lineTo(L * k + l * .7, l); } g.stroke(); g.restore(); } };
+    c.strokeStyle = '#b8873a'; d.strokeStyle = 'rgb(225,225,225)';
+    for (let i = 0; i < 4; i++) { const x = (i + rand(.3, .7)) * w / 4, y = rand(h * .3, h * .7), n = 6, L = rand(95, 130), a0 = rand(TAU);
+      for (let k = 0; k < n; k++) for (const off of [-w, 0, w]) leaf(x + off, y, a0 + k * TAU / n, L, 4.5); }
   };
-  K.tumblerPink = tumbler('#e59585', ['#e9a093', '#b5524a', '#fbdcd4', '#f2bcb1'], 1.15);
-  K.vaseGlass = () => {
-    const g = glass('#1d3aa6', .72, .98), gt = glass('#d6e2ea', .38, .92);
-    const uv = cylUV(.24);
-    const cap = lathe([[0.0006, .002, .004], [.0262, .002, .004]], { mats: TWO, uvO: uv, uvI: uv, smooth: 0 });
-    const foot = lathe([[.0132, .002, .0264], [.0132, .0155, .0264]], { mats: TWO, uvO: uv, uvI: uv, smooth: 0, nu: 40 });
-    const t = .0028, wall = [[16, 27], [30, 30.5], [70, 39], [125, 44], [170, 38], [200, 28.5], [220, 26], [232, 30], [240, 35]];
-    const shell = lathe([[0.0006, .0165, .003], [.016, .0165, .003], [.0245, .0172, .0029], ...wall.map(([y, r]) => [r * .001 - t / 2, y * .001, t])], { mats: ONE, uvO: uv, uvI: uv });
-    return { parts: [cap, foot, shell], mats: [g, gt], glass: true, tint: '#2448c9', R: .045, H: .24, pal: ['#2448c9', '#6f8fe8', '#b9c9ff', '#1a2f8f'], edgeCol: '#b9c9ff', pitch: .85 };
-  };
-  // a short tumbler whose wall is sixteen rounded lobes, so the rim opens like a flower; the colour pools in the heavy base
-  K.scallop = () => {
-    const sc = .001, t = .0026, H = .088;
-    const wall = [[0, 27], [3, 29], [15, 31], [45, 35], [70, 38.5], [88, 40.5]];
-    const pts = vessel(wall, t, sc, { bottomT: .0085 });
-    const g = glass('#1f8c88', .36, .95, glassMaps(64, 256, (c, d, w, h) => {
-      let gr = c.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, '#5d6f6c'); gr.addColorStop(.22, '#c9d3d1'); gr.addColorStop(.5, '#ffffff'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
-      gr = d.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgb(150,150,150)'); gr.addColorStop(.25, 'rgb(40,40,40)'); gr.addColorStop(.5, 'rgb(0,0,0)'); d.fillStyle = gr; d.fillRect(0, 0, w, h);
-    }));
-    // rounded lobes with soft valleys (a sharp crease would fold the wall over itself)
-    const lobe = th => Math.sqrt(Math.cos(th * 8) ** 2 + .06) ** .7;
-    const fx = (th, y) => .0021 * (lobe(th) - .6) * smooth01((y - .004) / .03);
-    const fy = (th, y) => .0024 * (lobe(th) - .65) * smooth01((y - .078) / .009);
-    return { parts: [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, fy, nu: 192 })], mats: [g], glass: true, tint: '#1f8c88', R: .041, H, pal: ['#2a9a95', '#0f5754', '#bfe8e4', '#6cc2bc'], edgeCol: '#bfe8e4', pitch: 1.18 };
-  };
-  // a tall highball, finely fluted up to a plain band below the rim, with a thick base
-  K.highball = () => {
-    const sc = .001, t = .0028, H = .14;
-    const wall = [[0, 30], [4, 31.5], [30, 32.5], [80, 35], [104, 36.3], [124, 36], [140, 35.2]];
-    const pts = vessel(wall, t, sc, { bottomT: .0095 });
-    const g = glass('#22688c', .5, .96, glassMaps(64, 256, (c, d, w, h) => {
-      let gr = c.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, '#6c7c86'); gr.addColorStop(.12, '#ffffff'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
-      gr = d.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgb(120,120,120)'); gr.addColorStop(.12, 'rgb(0,0,0)'); d.fillStyle = gr; d.fillRect(0, 0, w, h);
-    }));
-    const fx = (th, y) => -.00075 * (.5 + .5 * Math.cos(th * 30)) ** 2 * band(y, .004, .1, .008);
-    return { parts: [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, nu: 210 })], mats: [g], glass: true, tint: '#22688c', R: .037, H, pal: ['#2f7ea6', '#123f58', '#bfe0f0', '#6fb0d2'], edgeCol: '#bfe0f0', pitch: 1.1 };
-  };
-  // a pressed honey-amber bowl with ribs on the outside
-  K.bowlAmber = () => {
-    const sc = .00104, t = .0045, H = .07;
-    const wall = [[0, 40], [3, 44], [8, 50], [25, 66], [45, 76], [62, 81], [68, 82]];
-    const pts = vessel(wall, t, sc, { bottomT: .006 });
-    const g = glass('#cf8a22', .5, .95);
-    const fx = (th, y) => -.0017 * (.5 + .5 * Math.cos(th * 24)) ** 1.5 * band(y, .007, .062, .006);
-    return { parts: [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, nu: 200 })], mats: [g], glass: true, tint: '#cf8a22', R: .086, H, pal: ['#d6922e', '#8a4f08', '#f6d9a2', '#e8b15c'], edgeCol: '#f6d9a2', pitch: .92 };
-  };
-  // a wide, low sea-green bowl with a gently waving rim
-  K.bowlSea = () => {
-    const sc = .00108, t = .004, H = .052;
-    const wall = [[0, 50], [3, 53], [8, 60], [22, 76], [38, 87], [48, 92]];
-    const pts = vessel(wall, t, sc, { bottomT: .005 });
-    const g = glass('#6db8a1', .4, .94, glassMaps(512, 256, bubbles(30)));
-    const ph = rand(TAU), fy = (th, y) => .0038 * Math.sin(6 * th + ph) * smooth01((y - .02) / .03);
-    const fx = (th, y, r) => r * .01 * Math.sin(2 * th + ph);
-    return { parts: [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, fy, nu: 150 })], mats: [g], glass: true, tint: '#6db8a1', R: .1, H, pal: ['#76c0aa', '#2f7a64', '#d8f1e8', '#a6dccb'], edgeCol: '#d8f1e8', pitch: .9 };
-  };
-  // pressed-glass plates: a clear one with a sunburst well and a scalloped rim, a small cobalt dish
-  const plate = (R, tint, base, pal, pitch, o = {}) => () => {
-    const s = R / .125, t = .0042;
-    const pts = [[0.0006, .0032, t], [.06 * s, .0032, t], [.075 * s, .0042, t], [.095 * s, .0085, t * .95], [.112 * s, .0135, t * .9], [.125 * s, .0158, t * .85]];
-    const g = glass(tint, base, .95);
-    // ribs grow with the radius so they never fold tighter than the glass is thick
-    const fy = (th, y, r) => o.burst ? .0007 * Math.cos(th * o.burst) * (r / (.058 * s)) ** 2 * smooth01((.058 * s - r) / (.008 * s)) : 0;
-    const fx = (th, y, r) => o.scallop ? .0022 * (Math.abs(Math.cos(th * o.scallop / 2)) ** .5 - .7) * smooth01((r - .1 * s) / (.015 * s)) : 0;
-    const part = lathe(pts, { mats: ONE, uvO: planUV(R), uvI: planUV(R), fx, fy, nu: o.nu || 190, th0: 0 });
-    return { parts: [part], mats: [g], flat: true, glass: true, tint, R, H: .016, pal, edgeCol: pal[2], pitch };
-  };
-  K.plateGreen = plate(.12, '#4f9c63', .54, ['#5aa86e', '#25603a', '#cfeed8', '#8cc79c'], .86, { nu: 170 });
-  K.dishCobalt = plate(.07, '#2343b4', .62, ['#2c4fc4', '#13277a', '#b4c4ff', '#6a88e6'], 1.12, { scallop: 0, nu: 110 });
+  K.etchedFern = ornament({ prof: ballProf(.041), tint: '#e8e4da', pal: ['#e9d7ae', '#b08a44', '#fffaf0', '#d6bf86'], pitch: 1.08,
+    mat: () => { const g = glass('#ece9e1', .2, .9, glassMaps(1024, 512, fronds)); g.userData.tint = '#d8b56a'; return g; } });
+  K.etchedChevron = ornament({ prof: ballProf(.039), tint: '#e8e4da', pal: ['#e9d7ae', '#b08a44', '#fffaf0', '#d6bf86'], pitch: 1.1,
+    mat: () => { const g = glass('#ece9e1', .2, .9, glassMaps(1024, 512, (c, d, w, h) => {
+      c.strokeStyle = '#b8873a'; d.strokeStyle = 'rgb(225,225,225)';
+      for (const g2 of [c, d]) { g2.lineWidth = 5; for (let x = 0; x < w; x += 64) for (let y = h * .14; y < h * .9; y += 40) { g2.beginPath(); g2.moveTo(x, y); g2.lineTo(x + 32, y - 22); g2.lineTo(x + 64, y); g2.stroke(); } }
+    })); g.userData.tint = '#d8b56a'; return g; } });
+  // teal glass with flakes of gold leaf caught on it
+  K.goldLeafTeal = ornament({ prof: ballProf(.035), tint: '#1f7f86', pal: ['#2b949b', '#0f4c51', '#f0d79a', '#cfa44a'], pitch: 1.14,
+    mat: () => glass('#1f7f86', .7, .97, glassMaps(512, 256, (c, d, w, h) => {
+      for (let i = 0; i < 26; i++) { const x = rand(w), y = rand(h * .1, h * .95), r = rand(8, 30);
+        for (const [g2, s] of [[c, '#e6b955'], [d, 'rgb(240,240,240)']]) { g2.fillStyle = s; g2.beginPath();
+          for (let k = 0; k < 14; k++) { const a = k / 14 * TAU, rr = r * rand(.45, 1.15); g2.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * .7); } g2.fill(); } }
+    }), { metal: .4, rough: .07 }) });
   return K;
 }
 const KINDS = makeKinds();
+// the ornaments tipped out on the table: [kind, x, z, which way it points (degrees)]
 const LAYOUTS = {
   wide: [
-    ['bottleWine', -.47, -.2], ['bottleAmber', -.38, -.21], ['bottleTeal', -.31, -.19], ['bottleOlive', -.24, -.21], ['bottleClear', -.17, -.195],
-    ['pitcher', .005, -.175], ['wineRose', .14, -.205], ['wineSlate', .235, -.215], ['vaseGlass', .34, -.195],
-    ['tumblerPink', -.36, -.005], ['scallop', -.235, -.02], ['highball', -.125, -.015], ['bowlAmber', .03, -.005], ['dishCobalt', .21, .01],
-    ['plateGreen', -.3, .2], ['bowlSea', -.03, .195], ['scallop', .15, .2],
+    ['ballGreenRib', -.27, -.13, 30], ['ballCobalt', -.17, -.155, 80], ['finialTeal', -.05, -.14, 205], ['onionAqua', .075, -.16, 300], ['ballBlownGreen', .19, -.135, 250], ['mercuryRed', .3, -.11, 120],
+    ['dropGreen', -.31, .01, 110], ['icicle', -.215, -.04, 160], ['swirlCandy', -.035, .01, 20], ['ballIri', .06, -.025, 200], ['etchedFern', .16, .0, 340], ['finialTeal', .28, .015, 40],
+    ['ballCobalt', -.26, .125, 260], ['onionRed', -.155, .12, 35], ['iceBall', -.035, .13, 140], ['goldLeafTeal', .075, .12, 280], ['etchedChevron', .18, .13, 100], ['ballGreenRib', .29, .15, 190],
   ],
   tall: [
-    ['bottleWine', -.22, -.44], ['bottleAmber', -.135, -.45], ['bottleTeal', -.065, -.43], ['bottleOlive', .005, -.45], ['bottleClear', .075, -.43], ['wineRose', .165, -.44], ['vaseGlass', .26, -.43],
-    ['pitcher', -.12, -.215], ['wineSlate', .045, -.225], ['tumblerPink', .14, -.22], ['scallop', .235, -.225],
-    ['highball', -.2, 0], ['bowlAmber', -.04, 0], ['scallop', .15, .005],
-    ['plateGreen', -.12, .2], ['dishCobalt', .15, .205],
-    ['bowlSea', .01, .415],
+    ['ballGreenRib', -.13, -.34, 30], ['finialTeal', .0, -.36, 200], ['ballCobalt', .13, -.33, 80],
+    ['onionAqua', -.14, -.2, 300], ['ballBlownGreen', .0, -.2, 250], ['mercuryRed', .14, -.19, 120],
+    ['icicle', -.15, -.09, 75], ['swirlCandy', .0, -.06, 20], ['ballIri', .14, -.05, 200],
+    ['etchedFern', -.14, .1, 340], ['dropGreen', .01, .09, 100], ['onionRed', .15, .1, 35],
+    ['iceBall', -.13, .22, 140], ['goldLeafTeal', .0, .22, 280], ['etchedChevron', .13, .22, 100],
+    ['ballCobalt', -.08, .35, 260], ['finialTeal', .08, .35, 160],
   ],
 };
 
@@ -593,6 +573,7 @@ function causticTex(tint) {
   return causticCache[tint] = new THREE.CanvasTexture(c);
 }
 function footRadius(def) {
+  if (def.footR) return def.footR;
   if (def.flat) return def.R;
   const pts = def.parts[def.glass ? 0 : 0].pr.pts; let r = 0; for (const p of pts) if (p[1] < .012) r = Math.max(r, p[0] + p[2] / 2); return r || def.R * .6;
 }
@@ -601,8 +582,8 @@ function buildObjects() {
   for (const s of shards) root.remove(s.mesh);
   objs = []; shards = []; statics = []; HF.h.fill(0); crumbs.reset();
   const tall = innerWidth / innerHeight < .9; layoutKey = tall ? 'tall' : 'wide';
-  LAYOUTS[layoutKey].forEach(([kind, x, z], idx) => {
-    const def = KINDS[kind]();
+  LAYOUTS[layoutKey].forEach(([kind, x, z, yaw = 0], idx) => {
+    const def = KINDS[kind](yaw * Math.PI / 180);
     const group = new THREE.Group(); group.position.set(x, 0, z);
     const o = { kind, def, group, broken: false, glass: !!def.glass, parts: def.parts, x, z, wob: new THREE.Vector2(), wobV: new THREE.Vector2(), appear: -idx * .05 };
     const meshes = [];
@@ -617,10 +598,10 @@ function buildObjects() {
     cs.scale.set(fr, fr, 1); cs.rotation.x = -Math.PI / 2; cs.position.y = .0004; cs.renderOrder = -1; group.add(cs); o.contact = cs; o.contactA = cs.material.opacity;
     root.add(group); group.updateMatrixWorld(true);
     if (def.glass) {
-      const L = new THREE.Vector3(1.1, 0, -1.2).normalize(), len = def.R * 2 + def.H * .72, wid = def.R * 2.3;
+      const L = new THREE.Vector3(1.1, 0, -1.2).normalize(), len = def.orn ? def.rmax * 3.2 : def.R * 2 + def.H * .72, wid = def.orn ? def.rmax * 2.1 : def.R * 2.3;
       const holder = new THREE.Group(); holder.rotation.y = Math.atan2(-L.z, L.x); holder.position.y = .0005;
       const cm = new THREE.Mesh(new THREE.PlaneGeometry(len, wid), new THREE.MeshBasicMaterial({ map: causticTex(def.tint), transparent: true, depthWrite: false, toneMapped: false }));
-      cm.rotation.x = -Math.PI / 2; cm.position.x = len / 2 - def.R * .9; cm.renderOrder = -1; holder.add(cm); group.add(holder); o.caustic = holder; o.causticMat = cm.material;
+      cm.rotation.x = -Math.PI / 2; cm.position.x = len / 2 - (def.orn ? def.rmax : def.R) * .9; cm.renderOrder = -1; holder.add(cm); group.add(holder); o.caustic = holder; o.causticMat = cm.material;
     }
     if (def.flat) { o.wtris = worldTris(meshes[0].geometry, meshes[0].matrixWorld); o.wbox = boxOf(o.wtris); hfRaster(o.wtris); }
     o.H = def.H;
@@ -972,26 +953,27 @@ function triArea(part, tris) { let a = 0; for (let i = 0; i < tris.length; i += 
   const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2]; a += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; } return a; }
 function centroidOf(part, tris) { let x = 0, y = 0, z = 0, n = 0; for (let i = 0; i < tris.length; i += 2) { const p = mid(part, tris[i], tris[i + 1]).p; x += p[0]; y += p[1]; z += p[2]; n++; } return [x / n, y / n, z / n]; }
 // the first blow breaks an object into a handful of large pieces; every blow after makes them smaller
-const FIRST_BLOW = { glass: [14, .05, .5], flat: [11, .065, .55] };
+const FIRST_BLOW = { glass: [14, .05, .5], flat: [11, .065, .55], orn: [17, .035, .42] };
 function smash(o, hitWorld) {
   o.broken = true; root.remove(o.group);
   const inv = new THREE.Matrix4().copy(o.group.matrixWorld).invert();
   const Il = hitWorld.clone().applyMatrix4(inv), I = [Il.x, Il.y, Il.z];
   const cands = [];
-  o.parts.forEach(part => { for (let i = 0; i < part.full.length; i += 6) cands.push(mid(part, part.full[i], part.full[i + 1]).p); });
-  const glassy = o.glass, [ns, d0, sp0] = FIRST_BLOW[o.def.flat ? 'flat' : 'glass'];
+  o.parts.forEach(part => { if (!part.whole) for (let i = 0; i < part.full.length; i += 6) cands.push(mid(part, part.full[i], part.full[i + 1]).p); });
+  const glassy = o.glass, [ns, d0, sp0] = FIRST_BLOW[o.def.flat ? 'flat' : o.def.orn ? 'orn' : 'glass'];
   const seeds = seedsAround(cands, I, ns, d0, sp0);
   const quat = o.group.quaternion.clone(), P0 = o.group.position.clone();
   o.parts.forEach((part, pi) => {
-    const pieces = fracture(part, part.full, seeds, I, glassy);
+    // the gold cap and its ring come away whole
+    const pieces = part.whole ? [part.full] : fracture(part, part.full, seeds, I, glassy);
     for (const tris of pieces) {
       const a = triArea(part, tris);
       const c = centroidOf(part, tris), cw = new THREE.Vector3(...c).applyQuaternion(quat).add(P0);
       if (a < 1.2e-5) { crumbs.add(cw.x, cw.y, cw.z, rand(-.5, .5), rand(.2, 1.2), rand(-.5, .5), clamp(Math.sqrt(a) * .5, .0008, .002), pick(o.def.pal)); continue; }
       const dir = cw.clone().sub(hitWorld); const d = dir.length(); dir.normalize();
       const near = 1 / (1 + d / .05), small = clamp(Math.pow(2e-3 / a, .25), .7, 1.8);
-      const sp = rand(.32, 1.05) * (.35 + near) * small;
-      const vel = new THREE.Vector3(dir.x * sp, (o.def.flat ? rand(.7, 1.6) : rand(.1, .7)) * (.45 + near) + Math.max(0, dir.y) * sp * .5, dir.z * sp);
+      const sp = rand(.32, 1.05) * (.35 + near) * small * (o.def.orn ? .55 : 1);   // a thin bauble bursts, it doesn't fly across the room
+      const vel = new THREE.Vector3(dir.x * sp, (o.def.flat ? rand(.7, 1.6) : rand(.1, .7)) * (.45 + near) * (o.def.orn ? .7 : 1) + Math.max(0, dir.y) * sp * .5, dir.z * sp);
       const wv = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(rand(3, 14) * (o.def.flat ? .55 : 1));
       makeShard(o, pi, tris, P0, quat, vel, wv);
     }
@@ -1010,7 +992,7 @@ function breakShard(s, hitWorld, power) {
   const qi = s.mesh.quaternion.clone().invert();
   const Il = hitWorld.clone().sub(s.mesh.position).applyQuaternion(qi).add(s.com), I = [Il.x, Il.y, Il.z];
   const pop = () => { wake(s); s.v.set(rand(-.15, .15), rand(.6, 1.2) * power, rand(-.15, .15)); s.w.set(rand(-12, 12), rand(-12, 12), rand(-12, 12)); s.bounces = 0; };
-  if (s.area < 7e-5 || shards.length > 2600) { pop(); return 0; }
+  if (s.area < 7e-5 || shards.length > 2600 || part.whole) { pop(); return 0; }
   const cands = []; for (let i = 0; i < s.tris.length; i += 2) cands.push(mid(part, s.tris[i], s.tris[i + 1]).p);
   let best = cands[0], bd = 1e9; for (const c of cands) { const d = Math.hypot(c[0] - I[0], c[1] - I[1], c[2] - I[2]); if (d < bd) { bd = d; best = c; } }
   const size = Math.sqrt(s.area);
@@ -1200,7 +1182,7 @@ const winBtn = document.getElementById('window'); let winBtnShown = false;
 function updateWinBtn() { const show = !WIN.mode && !reform && shards.length > 0; if (show !== winBtnShown) { winBtnShown = show; winBtn.classList.toggle('hide', !show); } }
 function applyFade(f) {
   for (const o of objs) { if (o.broken) continue;
-    for (const m of o.def.mats) if (m.userData.fade) m.userData.fade.value = f;
+    for (const m of o.def.mats) { if (m.userData.fade) m.userData.fade.value = f; else if (m.userData.metal) m.opacity = f; }
     o.contact.material.opacity = o.contactA * f; if (o.causticMat) o.causticMat.opacity = f; o.group.visible = f > .003 && o.appear > 0; }
 }
 function eigenMin(C) {
@@ -1495,7 +1477,7 @@ function enterWindow() {
   for (const o of objs) { if (o.staticMesh) { root.remove(o.staticMesh); o.staticMesh.geometry.dispose(); o.staticMesh = null; } o.staticDirty = false; }
   statics.length = 0;
   const P = [];
-  for (const s of shards) { s.asleep = true; s.drag = false; s.mesh.visible = true; const p = flatPiece(s); if (p) P.push(p); else s.mesh.visible = false; }
+  for (const s of shards) { s.asleep = true; s.drag = false; s.mesh.visible = true; const p = s.obj.parts[s.pi].whole ? null : flatPiece(s); if (p) P.push(p); else s.mesh.visible = false; }
   if (!P.length) return;
   // the panel forms where the pile is, in the panel's own axes (x across, y away from you)
   const yaw = VIEW.az, X = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), Y = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
