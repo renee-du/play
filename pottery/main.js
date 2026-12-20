@@ -236,8 +236,12 @@ const sfx = (() => {
       const lfo = ctx.createOscillator(); lfo.frequency.value = 2.2; const lg = ctx.createGain(); lg.gain.value = .15; lfo.connect(lg); lg.connect(am.gain);
       const g = ctx.createGain(); g.gain.value = 0;
       src.connect(f); f.connect(lp); lp.connect(am); tip.connect(tf); tf.connect(tg); tg.connect(am);
-      am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .14; g.connect(s); s.connect(wet);
-      src.start(); tip.start(Math.random() * 2); lfo.start(); loops.brush = { g, f: lp, lfo }; }
+      // glaze is liquid: a resonant band that wanders like paint sliding off the bristles
+      const sl = ctx.createBiquadFilter(); sl.type = 'bandpass'; sl.frequency.value = 900; sl.Q.value = 3.2; const slg = ctx.createGain(); slg.gain.value = .5;
+      const wob = ctx.createOscillator(); wob.frequency.value = 3.1; const wg = ctx.createGain(); wg.gain.value = 260; wob.connect(wg); wg.connect(sl.frequency);
+      src.connect(sl); sl.connect(slg); slg.connect(am);
+      am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .32; g.connect(s); s.connect(wet);
+      src.start(); tip.start(Math.random() * 2); lfo.start(); wob.start(); loops.brush = { g, f: lp, lfo, sl, wob }; }
     // glaze pour
     loops.pour = noiseLoop('bandpass', 1100, 3, wet, .3);
     // fire roar
@@ -399,7 +403,13 @@ const sfx = (() => {
     whoosh() { burst({ type: 'bandpass', freq: 300, q: .7, a: .4, d: .9, vol: .25, sweep: 5, send: .7 }); },
     brush(a) {
       if (!ctx) return; a = clamp(a, 0, 1);
-      set(loops.brush.g.gain, a * .2, .1); set(loops.brush.f.frequency, 1000 + a * 900, .15); set(loops.brush.lfo.frequency, 1.6 + a * 2.4, .2); },
+      set(loops.brush.g.gain, a * .2, .1); set(loops.brush.f.frequency, 1000 + a * 900, .15); set(loops.brush.lfo.frequency, 1.6 + a * 2.4, .2);
+      set(loops.brush.wob.frequency, 2.4 + a * 3 + Math.random() * .8, .3); set(loops.brush.sl.frequency, 700 + a * 500 + Math.random() * 200, .2);
+      // little liquid glints as the loaded bristles drag: soft, rounded, never a slap
+      if (a > .25 && ctx.currentTime - lastSwish > .07 + Math.random() * .12) {
+        lastSwish = ctx.currentTime; const f0 = 600 + Math.random() * 700;
+        burst({ type: 'bandpass', freq: f0, q: 5, a: .006, d: .07, vol: .012 + a * .012, send: .45, sweep: 1.35 });
+      } },
     pop(size = 1) {
       // a soft round "bloop": a pip that rises on a pentatonic note, with a breath of air
       if (!ctx) return; const now = ctx.currentTime;
