@@ -218,21 +218,23 @@ function glass(tint, base, edge = .92, maps = null, opt = {}) {
   else if (opt.rough) m.roughness = opt.rough;   // satin: frosted, so the light spreads softly
   if (opt.normal) { m.normalMap = opt.normal; m.normalScale.set(opt.bump || 1, opt.bump || 1); }
   if (opt.iri != null) m.iridescence = opt.iri;
+  // clear glass would otherwise read as a ball of light: it reflects the room more gently and its rims go dark and glassy
+  const clearish = base < .45 && !opt.metal; if (clearish) { m.envMapIntensity = 1.05; edge = Math.max(edge, .975); }
   m.userData = { fade: { value: 1 }, tint, glassTint: tint, base };
   // premultiplied: the tinted body lets the room through, the reflections are added on top at full strength
   m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor;
   m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
   const tc = new THREE.Color(tint);
   m.onBeforeCompile = sh => {
-    sh.uniforms.uTint = { value: tc }; sh.uniforms.uBase = { value: base }; sh.uniforms.uEdge = { value: edge }; sh.uniforms.uDens = { value: maps ? 1 : 0 }; sh.uniforms.uFade = m.userData.fade;
-    sh.fragmentShader = 'uniform vec3 uTint; uniform float uBase; uniform float uEdge; uniform float uDens; uniform float uFade;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
+    sh.uniforms.uTint = { value: tc }; sh.uniforms.uBase = { value: base }; sh.uniforms.uEdge = { value: edge }; sh.uniforms.uDens = { value: maps ? 1 : 0 }; sh.uniforms.uFade = m.userData.fade; sh.uniforms.uSpec = { value: clearish ? .95 : 1.5 }; sh.uniforms.uRim = { value: clearish ? .3 : .42 };
+    sh.fragmentShader = 'uniform vec3 uTint; uniform float uBase; uniform float uEdge; uniform float uDens; uniform float uFade; uniform float uSpec; uniform float uRim;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
       float f1 = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
       float fr = pow(f1, 1.25);
       float dens = uDens * diffuseColor.a;
       float ga = clamp(mix(mix(uBase, uEdge, fr), 0.95, dens), 0.0, 1.0);
       vec3 tint = mix(uTint, vec3(dot(uTint, vec3(0.3333))), 0.1) * (uDens > 0.5 ? diffuseColor.rgb : vec3(1.0));
-      vec3 bodyC = tint * mix(1.0, 0.42, fr * (1.0 - dens)) * mix(1.0, 0.45, pow(f1, 4.0)) * (0.5 + 0.14 * clamp(dot(totalDiffuse, vec3(0.333)), 0.0, 1.6)) * mix(1.0, 1.45, dens);
-      gl_FragColor = vec4(bodyC * ga + totalSpecular * 1.5, ga) * uFade;`);
+      vec3 bodyC = tint * mix(1.0, uRim, fr * (1.0 - dens)) * mix(1.0, 0.45, pow(f1, 4.0)) * (0.5 + 0.14 * clamp(dot(totalDiffuse, vec3(0.333)), 0.0, 1.6)) * mix(1.0, 1.45, dens);
+      gl_FragColor = vec4(bodyC * ga + totalSpecular * uSpec, ga) * uFade;`);
   };
   return m;
 }
@@ -476,14 +478,16 @@ function makeKinds() {
     const t = o.t ?? .0016, prof = o.prof, top = prof[prof.length - 1][1], H = top;
     const ribA = o.ribs ? o.ribs[1] : 0, ribN = o.ribs ? o.ribs[0] : 0;
     let rmax = 0, yc = 0; for (const [r, y] of prof) if (r > rmax) { rmax = r; yc = y; }
-    const rest = rmax * (1 + Math.max(0, ribA, o.bulge || 0)) + .0003;
-    const lay = pre => { const m = new THREE.Matrix4().makeTranslation(0, rest, 0).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeRotationZ(-Math.PI / 2))
+    const disc = !!o.disc, rest = disc ? top / 2 + .0003 : rmax * (1 + Math.max(0, ribA, o.bulge || 0)) + .0003;
+    // a disc lies flat on its face; everything else lies on its side
+    const lay = disc ? pre => new THREE.Matrix4().makeTranslation(0, rest, 0).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeTranslation(0, -top / 2, 0)).multiply(new THREE.Matrix4().makeRotationY(pre)).elements.slice() : pre => { const m = new THREE.Matrix4().makeTranslation(0, rest, 0).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeRotationZ(-Math.PI / 2))
       .multiply(new THREE.Matrix4().makeTranslation(0, -yc, 0)).multiply(new THREE.Matrix4().makeRotationY(pre)); return m.elements.slice(); };
     const pts = prof.map(([r, y]) => [Math.max(.0006, r - t / 2), y, t]);
     const fx = (th, y, r) => (ribN ? r * ribA * Math.cos(th * ribN) * smooth01(y / (H * .2)) * smooth01((top - y) / (H * .18)) : 0) + (o.fx ? o.fx(th, y, r) : 0);
     const body = o.mat(H);
     const mats = [body];
-    const parts = [lathe(pts, { mats: ONE, uvO: cylUV(H), uvI: cylUV(H), fx, nu: o.nu || (ribN ? Math.max(120, ribN * 8) : 104), nv: o.nv || 44, th0: o.th0 ?? rand(TAU), xf: lay(0) })];
+    const bodyUV = o.uv ? o.uv(rmax) : cylUV(H);
+    const parts = [lathe(pts, { mats: ONE, uvO: bodyUV, uvI: bodyUV, fx, fy: o.fy, nu: o.nu || (ribN ? Math.max(120, ribN * 8) : 104), nv: o.nv || 44, th0: o.th0 ?? rand(TAU), xf: lay(0) })];
     const cyl = cylUV(H);
     if (o.cap === 'loop') {
       // hand-blown: the neck is drawn out and turned back on itself into a little glass loop
@@ -491,14 +495,17 @@ function makeKinds() {
       parts.push(tube([[-.0014, top - .0012, 0], [-lr, top + lr * 1.5, 0], [lr, top + lr * 1.5, 0], [.0014, top - .0012, 0]], .0027, { mats: ONE, uvO: cyl, uvI: cyl, nu: 30, nv: 12, whole: true, xf: lay(Math.PI / 2) }));   // solid glass: it snaps off in one piece
     } else {
       // a pressed gold cap with a crown of little petals, and its wire ring
-      mats.push(GOLD(o.capCol)); const nr = prof[prof.length - 1][0], CM = TWO, cy = top - .0045;
+      mats.push(GOLD(o.capCol)); const nr = disc ? .0052 : prof[prof.length - 1][0], CM = TWO, cy = disc ? .0005 : top - .0045;
+      // on a disc the cap sits on the rim, pointing outward
+      const capLay = !disc ? lay : pre => new THREE.Matrix4().makeTranslation(0, rest, 0).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeTranslation(rmax - .0016, 0, 0))
+        .multiply(new THREE.Matrix4().makeRotationZ(-Math.PI / 2)).multiply(new THREE.Matrix4().makeRotationY(pre)).elements.slice();
       const capFx = (th, y, r) => r * .1 * Math.max(0, Math.cos(th * 12)) * smooth01((cy + .003 - y) / .003);
       parts.push(lathe([[.0006, cy + .0098, .0008], [nr * .7, cy + .0098, .0008], [nr + .0011, cy + .0088, .0008], [nr + .0013, cy + .005, .0008], [nr + .0016, cy, .0008]],
-        { mats: CM, uvO: cyl, uvI: cyl, fx: capFx, nu: 72, nv: 10, smooth: 1, whole: true, xf: lay(0) }));
-      parts.push(tube([[-.0026, cy + .0094, 0], [-.0048, cy + .0175, 0], [.0048, cy + .0175, 0], [.0026, cy + .0094, 0]], .0011, { mats: CM, uvO: cyl, uvI: cyl, nu: 24, nv: 8, whole: true, xf: lay(Math.PI / 2) }));
+        { mats: CM, uvO: cyl, uvI: cyl, fx: capFx, nu: 72, nv: 10, smooth: 1, whole: true, xf: capLay(0) }));
+      parts.push(tube([[-.0026, cy + .0094, 0], [-.0048, cy + .0175, 0], [.0048, cy + .0175, 0], [.0026, cy + .0094, 0]], .0011, { mats: CM, uvO: cyl, uvI: cyl, nu: 24, nv: 8, whole: true, xf: capLay(disc ? 0 : Math.PI / 2) }));
     }
-    const R = Math.max(rmax, (top + .012) / 2 + Math.abs(top / 2 - yc) * .5);
-    return { parts, mats, glass: true, orn: true, tint: o.tint, R, H: rest * 2, footR: rmax * .42, rmax, pal: o.pal, edgeCol: o.pal[2], pitch: o.pitch };
+    const R = disc ? rmax + .012 : Math.max(rmax, (top + .012) / 2 + Math.abs(top / 2 - yc) * .5);
+    return { parts, mats, glass: true, orn: true, tint: o.tint, R, H: rest * 2, footR: rmax * (disc ? .8 : .42), rmax, pal: o.pal, edgeCol: o.pal[2], pitch: o.pitch };
   };
   // maps: the colour of the glass (white is the tint itself) and, in the second canvas, how dense it is
   const fill = (g, col) => { g.fillStyle = col; g.fillRect(0, 0, g.canvas.width, g.canvas.height); };
@@ -620,8 +627,9 @@ function makeKinds() {
           for (let py = 0; py <= h; py += 3) { const y = (1 - py / h) * H, th = (Math.PI - y * TW) / 2; g2.lineTo(((th / Math.PI) % 1 + 1) % 1 * w + off * w, py); } g2.stroke(); }
       })); g.userData.tint = '#e9eeec'; return g; } }); }
   // the sage set
+  // its deep green lives in the pattern, so its pieces in the window are just as deep
   K.sageGlitter = ornament({ prof: ballProf(.037), tint: '#2d4630', pal: ['#3b5a3d', '#1c2e1e', '#9fbf98', '#55775a'], pitch: 1.1,
-    mat: () => glass('#2d4630', .94, .98, glassMaps(512, 256, (c, d, w, h) => { for (let i = 0; i < 9000; i++) { const x = rand(w), y = rand(h); c.fillStyle = pick(['#7e9c78', '#4a6a48', '#a9c4a2', '#2a3f2a', '#5d7d58']); c.fillRect(x, y, 1.3, 1.3); d.fillStyle = 'rgb(200,200,200)'; d.fillRect(x, y, 1.3, 1.3); } }), { rough: .5 }) });
+    mat: () => glass('#ffffff', .94, .98, glassMaps(512, 256, (c, d, w, h) => { c.fillStyle = '#2d4630'; c.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { const x = rand(w), y = rand(h); c.fillStyle = pick(['#45664a', '#2a4229', '#5d7f60', '#1f311f', '#38563c']); c.fillRect(x, y, 1.3, 1.3); d.fillStyle = 'rgb(200,200,200)'; d.fillRect(x, y, 1.3, 1.3); } }), { rough: .5 }) });
   K.sageStripe = ornament({ prof: ballProf(.038), tint: '#b5d1a2', pal: ['#c4dcb2', '#7d9a68', '#e7cf86', '#a8c493'], pitch: 1.12,
     mat: () => glass('#b8d4a4', .34, .94, glassMaps(512, 512, (c, d, w, h) => { const G = { c, d };
       for (let k = 0; k < 8; k++) { const x = (k + .5) * w / 8; for (let y = h * .06; y < h * .97; y += 1.6) glit(G, x, y, 2.2, GOLDS, 2, 'rgb(240,240,240)');
@@ -645,21 +653,38 @@ function makeKinds() {
   // a plain, deep cranberry ball, glossy and clear, under an ornate silver cap
   K.cranberry = ornament({ prof: ballProf(.034), tint: '#9c0f22', pal: ['#b81c30', '#5e0612', '#f2a9b2', '#d9455a'], pitch: 1.16, capCol: '#c9ccd1',
     mat: () => glass('#9c0f22', .74, .98, null, { metal: .3, rough: .03 }) });
+  // a peppermint of clear glass: swirling arms of translucent red, piped with white glitter along raised ridges, a silver cap on the rim
+  { const R = .045, Hh = .0155, ARMS = 6, TWIST = 95;
+    const prof = []; for (let i = 0; i <= 24; i++) { const t = -Math.PI / 2 + i / 24 * Math.PI, c = Math.cos(t); prof.push([Math.max(.0006, R * Math.sign(c) * Math.abs(c) ** .45), Hh + Hh * Math.sin(t)]); }
+    const phase = (th, r) => ARMS * th - TWIST * r;
+    K.peppermint = ornament({ prof, disc: true, tint: '#ffffff', pal: ['#d8303a', '#8e0f18', '#ffffff', '#f2b9bd'], pitch: 1.14, capCol: '#c9ccd1', th0: 0, nu: 220, nv: 64, t: .0018,
+      uv: Rm => (u, v, m) => { const q = m.lp || m.p; return [u * 2, Math.hypot(q[0], q[2]) / Rm]; },
+      // ridges where the arms meet, standing up from both faces, fading at the centre and the rim
+      fy: (th, y, r) => { const ph = phase(th, r), ridge = Math.pow(Math.max(0, Math.cos(ph / 2 % Math.PI)) , 18); return Math.sign(y - Hh) * .0011 * ridge * smooth01((r - .006) / .008) * smooth01((R - r) / .01); },
+      mat: () => { const g = glass('#ffffff', .24, .95, glassMaps(512, 512, (c, d, w, h) => {
+        const ci = c.getImageData(0, 0, w, h), di = d.getImageData(0, 0, w, h);
+        for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) { const th = px / w * Math.PI, r = (1 - py / h) * R, ph = phase(th, r), cs = Math.cos(ph / 2 % Math.PI), k = (py * w + px) * 4;
+          const red = Math.sin(ph / 2) > 0, edge = Math.pow(Math.abs(cs), 14), sp = Math.random() < .35 * edge;
+          let col = red ? [200, 32, 42] : [255, 255, 255], den = red ? 150 : 0;
+          if (edge > .45) { const wv = sp ? 255 : 238; col = [wv, wv, wv]; den = 225; }
+          ci.data[k] = col[0]; ci.data[k + 1] = col[1]; ci.data[k + 2] = col[2]; di.data[k] = di.data[k + 1] = di.data[k + 2] = den; }
+        c.putImageData(ci, 0, 0); d.putImageData(di, 0, 0);
+      }), { iri: .25 }); g.userData.tint = '#d8303a'; return g; } }); }
   return K;
 }
 const KINDS = makeKinds();
 // the ornaments tipped out on the table: [kind, x, z, which way it points (degrees)]
 const LAYOUTS = {
   wide: [
-    ['ballGreenRib', -.31, -.2, 30], ['ballCobalt', -.19, -.21, 80], ['finialTeal', -.06, -.2, 205], ['onionAqua', .07, -.215, 300], ['ballBlownGreen', .18, -.2, 250], ['mercuryRed', .3, -.19, 120],
-    ['dropGreen', -.34, -.065, 110], ['icicle', -.22, -.085, 160], ['swirlCandy', -.06, -.065, 20], ['ballIri', .05, -.08, 200], ['etchedFern', .16, -.06, 340], ['mauveGlitter', .29, -.055, 60],
+    ['ballGreenRib', -.31, -.2, 30], ['ballCobalt', -.19, -.21, 80], ['finialTeal', -.06, -.2, 205], ['peppermint', .09, -.21, 30], ['ballBlownGreen', .18, -.2, 250], ['mercuryRed', .3, -.19, 120],
+    ['dropGreen', -.34, -.065, 110], ['icicle', -.22, -.085, 160], ['swirlCandy', -.035, -.065, 20], ['etchedFern', .13, -.06, 340], ['mauveGlitter', .28, -.055, 60],
     ['cranberry', -.32, .07, 230], ['onionRed', -.21, .065, 35], ['iceBall', -.09, .07, 140], ['goldLeafTeal', .03, .065, 280], ['etchedChevron', .145, .075, 100], ['frostGlitter', .265, .075, 300],
     ['twistIcicle', -.31, .2, 20], ['sageStripe', -.16, .2, 210], ['harlequin', -.05, .2, 120], ['mintStarburst', .065, .205, 40], ['sageGlitter', .175, .2, 290], ['finialTeal', .3, .2, 160],
   ],
   tall: [
     ['ballGreenRib', -.17, -.43, 30], ['finialTeal', .02, -.43, 0], ['ballCobalt', .16, -.43, 80],
-    ['onionAqua', -.17, -.3, 300], ['ballBlownGreen', -.05, -.3, 250], ['mercuryRed', .07, -.3, 120], ['mauveGlitter', .18, -.31, 60],
-    ['swirlCandy', -.17, -.17, 20], ['ballIri', -.06, -.17, 200], ['cranberry', .05, -.17, 230], ['onionRed', .16, -.17, 35],
+    ['peppermint', -.16, -.3, 30], ['ballBlownGreen', -.04, -.3, 250], ['mercuryRed', .07, -.3, 120], ['mauveGlitter', .18, -.31, 60],
+    ['swirlCandy', -.15, -.17, 20], ['cranberry', .0, -.17, 230], ['onionRed', .15, -.17, 35],
     ['etchedFern', -.16, -.035, 340], ['dropGreen', -.035, -.03, 100], ['frostGlitter', .08, -.035, 300], ['sageGlitter', .19, -.03, 290],
     ['iceBall', -.16, .1, 140], ['goldLeafTeal', -.04, .1, 280], ['etchedChevron', .08, .1, 100], ['mintStarburst', .19, .1, 40],
     ['sageStripe', -.15, .23, 210], ['harlequin', -.03, .23, 120], ['ballCobalt', .09, .23, 260],
@@ -1124,8 +1149,8 @@ function centroidOf(part, tris) { let x = 0, y = 0, z = 0, n = 0; for (let i = 0
 // the first blow breaks an object into a handful of large pieces; every blow after makes them smaller
 const FIRST_BLOW = { glass: [14, .05, .5], flat: [11, .065, .55], orn: [6, .07, .62] };   // the first blow cracks an ornament into a few big curved pieces
 // how far round the ornament a piece reaches, in 24ths of a turn
-// (a disc round the tip, or a dome round the neck, reaches all the way round too, but that is how a bauble breaks: only a band that misses both ends counts)
-function wrapBins(part, tris) { const b = new Set(); let v0 = 1, v1 = 0; for (let i = 0; i < tris.length; i += 2) { b.add(Math.min(23, tris[i] * 24 | 0)); v0 = Math.min(v0, tris[i + 1]); v1 = Math.max(v1, tris[i + 1]); } return v0 < .015 || v1 > .985 ? 0 : b.size; }
+// (only a small disc at the very tip, or a little collar hidden under the cap, may go all the way round; anything larger is cut into curved shards)
+function wrapBins(part, tris) { const b = new Set(); let v0 = 1, v1 = 0; for (let i = 0; i < tris.length; i += 2) { b.add(Math.min(23, tris[i] * 24 | 0)); v0 = Math.min(v0, tris[i + 1]); v1 = Math.max(v1, tris[i + 1]); } return (v0 < .015 && v1 < .08) || (v1 > .985 && v0 > .88) ? 0 : b.size; }
 // a piece that wraps most of the way round is cut into curved shards across its length
 function noRings(part, pieces, I, glassy, depth = 0) {
   if (part.type !== 'lathe' || depth > 3) return pieces;
@@ -1421,12 +1446,13 @@ function flatPiece(s) {
   s.mesh.updateMorphTargets(); s.mesh.morphTargetInfluences[0] = 0;
   // its colour in the window: the glass it came from, a little richer
   const mat = s.obj.def.mats[part.mats.outer], src = new THREE.Color((mat.map && mat.userData.glassTint) || mat.userData.tint || '#dddddd'), rgb = {}; src.getRGB(rgb, THREE.SRGBColorSpace);
-  const chroma = Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b), clear = chroma < .12, hsl = {}; src.getHSL(hsl);
+  // glass whose colour is all in its pattern (tint white) takes the pattern's colours as they are, at the glass's own density
+  const white = !!mat.map && (mat.userData.glassTint || '').toLowerCase() === '#ffffff', chroma = Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b), clear = chroma < .12 && !(white && mat.userData.base > .6), hsl = {}; src.getHSL(hsl);
   // no two pieces of hand-made glass are quite the same
   // clear glass keeps a whisper of colour, the same for every piece of one ornament: champagne, aqua, ice or rose
   if (clear && s.obj.clearHue == null) s.obj.clearHue = pick([.11, .13, .47, .52, .58, .96]);
-  const col = clear ? new THREE.Color().setHSL((s.obj.clearHue + rand(-.012, .012) + 1) % 1, .44 + rand(-.04, .04), .64 + rand(-.03, .03)) : new THREE.Color().setHSL((hsl.h + rand(-.018, .018) + 1) % 1, clamp(hsl.s * rand(.85, 1.05), 0, 1), clamp(hsl.l + rand(-.07, .07), .3, .66));
-  return { s, e1, e2, n, T, TU, pat: patternOf(mat), area, ext, ang0: .5 * Math.atan2(2 * sxy, sxx - syy), col, dens: clear ? rand(.27, .35) : rand(.72, .86), sa: rand(TAU), rank: clear ? 1000 : (hsl.h * 360 - 25 + 720) % 360, r1: Math.random(), r2: Math.random(), pal: s.obj.def.pal };
+  const col = clear ? new THREE.Color().setHSL((s.obj.clearHue + rand(-.012, .012) + 1) % 1, .44 + rand(-.04, .04), .64 + rand(-.03, .03)) : new THREE.Color().setHSL((hsl.h + rand(-.018, .018) + 1) % 1, clamp(hsl.s * rand(.85, 1.05), 0, 1), clamp(hsl.l + rand(-.06, .06), .16, .68));
+  return { s, e1, e2, n, T, TU, pat: patternOf(mat), clear, white, area, ext, ang0: .5 * Math.atan2(2 * sxy, sxx - syy), col, dens: clear ? rand(.27, .35) : rand(.72, .86), sa: rand(TAU), rank: clear ? 1000 : (hsl.h * 360 - 25 + 720) % 360, r1: Math.random(), r2: Math.random(), pal: s.obj.def.pal };
 }
 function layoutPanel(P, X, Y) {
   // the window keeps the pile as it lay: each piece goes as near as it can to where it was, turned the way it was lying
@@ -1527,7 +1553,12 @@ function panelTextures(P, Wp, Hp) {
       // where the melt filled a gap the glass is plain: the pattern fades out over a few pixels instead of smearing
       const keep = 1 - smooth01((dist[i] - 1.5) / 5);
       const mr = lerp(1, pt.c[k] / 255, keep), mg = lerp(1, pt.c[k + 1] / 255, keep), mb = lerp(1, pt.c[k + 2] / 255, keep), md = pt.d ? pt.d[k] / 255 * keep : 0, e = smooth01(md * 1.25);
-      r = lerp(r * mr, mr, e); g = lerp(g * mg, mg, e); b = lerp(b * mb, mb, e); a = lerp(a, .93, e);
+      // as on the ornament: tint × pattern, a little brighter where the pattern is dense. Clear glass lets the pattern show in its own colour
+      const kb = 1 + .4 * e;
+      if (p.white) { r = mr * kb; g = mg * kb; b = mb * kb; }
+      else if (p.clear) { r = lerp(r, 1, e) * mr * kb; g = lerp(g, 1, e) * mg * kb; b = lerp(b, 1, e) * mb * kb; }
+      else { r = lerp(r * mr, mr, e) * kb; g = lerp(g * mg, mg, e) * kb; b = lerp(b * mb, mb, e) * kb; }   // decorations on coloured glass (gold leaf, frost) keep their own colour
+      a = lerp(a, .93, e);
     }
     colA[i * 4] = clamp(r * w, 0, 1) * 255; colA[i * 4 + 1] = clamp(g * w, 0, 1) * 255; colA[i * 4 + 2] = clamp(b * w, 0, 1) * 255; colA[i * 4 + 3] = a * 255;
     auxA[i * 4] = Math.min(1, dist[i] / maxD) * 255; auxA[i * 4 + 1] = Math.min(1, bd[i] / cap) * 255; auxA[i * 4 + 2] = p.r1 * 255; auxA[i * 4 + 3] = p.r2 * 255;
@@ -1573,7 +1604,8 @@ void main(){
   // clear glass is opalescent: a faint thin-film shimmer that shifts as the pane turns
   float sat = max(tint.r, max(tint.g, tint.b)) - min(tint.r, min(tint.g, tint.b));
   vec3 film = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + dot(N, V) * 1.7 + a.b * 2.0 + uTime * 0.05));
-  float op = (1.0 - smoothstep(0.04, 0.16, sat)) * 0.5;
+  // only pale, clear glass is opalescent: deep colours (a dark green, a smoky grey) keep their own colour
+  float mx = max(tint.r, max(tint.g, tint.b)), op = (1.0 - smoothstep(0.08, 0.22, sat / max(mx, 0.02))) * smoothstep(0.45, 0.7, mx) * 0.5;
   trans = mix(trans, trans * 0.55 + film * 0.55, op); refl = mix(refl, refl * 0.6 + film * 0.35, op);
   float tw = through * uGlow;
   vec3 body = mix(refl, trans, tw);
