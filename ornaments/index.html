@@ -72,7 +72,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .x svg,.heart svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,260px));justify-content:center;align-items:start;gap:16px 14px;padding:4px calc(env(safe-area-inset-right,0px) + 14px) calc(env(safe-area-inset-bottom,0px) + 40px) calc(env(safe-area-inset-left,0px) + 14px);max-width:1200px;margin:0 auto}
 @media(min-width:760px){.grid{grid-template-columns:repeat(auto-fit,minmax(220px,280px))}}
-.post{margin:0;background:#fbfaf8;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(40,30,20,.06),0 8px 24px rgba(40,30,20,.06);animation:lift2 .5s ease both}
+.post{margin:0;background:#fbfaf8;border-radius:0;overflow:hidden;box-shadow:0 1px 2px rgba(40,30,20,.06),0 8px 24px rgba(40,30,20,.06);animation:lift2 .5s ease both}
 @keyframes lift2{from{opacity:0;transform:translateY(8px)}}
 .post.mine{box-shadow:0 0 0 2px #c9a456,0 8px 24px rgba(40,30,20,.1)}
 .post img{display:block;width:100%;height:auto;background:#e9e5df}
@@ -1904,7 +1904,7 @@ function groundAt(cx, cy) { ndc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight)
 function grabbable(h) { if (!h || reform || WIN.mode) return false; if (h.obj && !h.obj.broken) return !h.obj.dropping; return !!(h.shard && shards.includes(h.shard)); }
 function pressAt(x, y, id, touch) {
   const hit = pickAt(x, y); if (!grabbable(hit)) return false;
-  PRESS = { x, y, id, touch, hit, timer: 0 };
+  PRESS = { x, y, id, touch, hit, timer: setTimeout(() => { if (PRESS && !DRAG) beginDrag(); }, 260) };
   return true;
 }
 function cancelPress() { if (PRESS) clearTimeout(PRESS.timer); PRESS = null; }
@@ -1988,30 +1988,25 @@ cv.addEventListener('pointerdown', e => {
   if (WIN.mode) { if (WIN.mode === 'show' && !SPIN) { SPIN = { id: e.pointerId, x: e.clientX, t: performance.now() }; WIN.spinV = 0; cv.style.cursor = 'grabbing'; try { cv.setPointerCapture(e.pointerId); } catch (er) { } } return; }
   if (e.pointerType === 'mouse') {
     if (e.button === 2) { rdrag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); return; }
-    // hold to draw the hammer back; press on glass and move to pick it up instead
-    if (e.button === 0) { if (pressAt(e.clientX, e.clientY, e.pointerId, false)) PRESS.t = e.timeStamp; CH.on = true; CH.t0 = performance.now(); CH.touch = false; try { cv.setPointerCapture(e.pointerId); } catch (er) { } }
+    // a click swings the hammer; press on glass and hold or move to pick it up
+    if (e.button === 0) { if (pressAt(e.clientX, e.clientY, e.pointerId, false)) { try { cv.setPointerCapture(e.pointerId); } catch (er) { } } else swingAt(e.clientX, e.clientY, false); }
     return;
   }
-  if (CH.on && CH.touch && CH.id !== e.pointerId) CH.on = false; // a new tap: whatever was winding is over
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (touches.size === 1) {
-    if (pressAt(e.clientX, e.clientY, e.pointerId, true)) PRESS.t = e.timeStamp;
-    // wait a breath to see whether a second finger follows, then start drawing the hammer back
-    tapAt = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    clearTimeout(tapTimer); tapTimer = setTimeout(() => { if (touches.size === 1 && touches.has(e.pointerId) && tapAt && !gesture && !DRAG) { CH.on = true; CH.t0 = performance.now() - 70; CH.touch = true; CH.xy = [tapAt.x, tapAt.y]; CH.id = e.pointerId; HAM.touch = true; HAM.vis = 1; HAM.hideT = 9; } tapAt = null; }, 70);
-  } else if (touches.size === 2) { clearTimeout(tapTimer); tapAt = null; cancelPress(); endDrag(); gesture = gestureState(); if (CH.on && CH.touch) { CH.on = false; HAM.hideT = .3; } }
+    if (pressAt(e.clientX, e.clientY, e.pointerId, true)) return;
+    // wait a breath to see whether a second finger follows
+    tapAt = { x: e.clientX, y: e.clientY };
+    clearTimeout(tapTimer); tapTimer = setTimeout(() => { if (touches.size <= 1 && tapAt && !gesture) swingAt(tapAt.x, tapAt.y, true); tapAt = null; }, 70);
+  } else if (touches.size === 2) { clearTimeout(tapTimer); tapAt = null; cancelPress(); endDrag(); gesture = gestureState(); }
 });
 addEventListener('pointermove', e => {
   if (SPIN) { if (e.pointerId !== SPIN.id) return; const now = performance.now(), dx = e.clientX - SPIN.x, d = dx * 7 / Math.max(320, Math.min(innerWidth, 900));
     WIN.spin += d; WIN.spinV = lerp(WIN.spinV, d / Math.max(.008, (now - SPIN.t) / 1000), .5); SPIN.x = e.clientX; SPIN.t = now; return; }
-  if (PRESS && e.pointerId === PRESS.id && !DRAG && Math.hypot(e.clientX - PRESS.x, e.clientY - PRESS.y) > (PRESS.touch ? 9 : 5)) {
-    // judged by when the finger really moved, not when a busy frame got round to it
-    if (e.timeStamp - (PRESS.t ?? e.timeStamp) < 250) { CH.on = false; clearTimeout(tapTimer); tapAt = null; HAM.hideT = .3; beginDrag(); } else cancelPress(); }
-  if (CH.on && CH.touch && e.pointerId === CH.id) CH.xy = [e.clientX, e.clientY];
+  if (PRESS && e.pointerId === PRESS.id && !DRAG && Math.hypot(e.clientX - PRESS.x, e.clientY - PRESS.y) > (PRESS.touch ? 9 : 5)) beginDrag();
   if (DRAG && e.pointerId === DRAG.id) { moveDrag(e.clientX, e.clientY); return; }
   if (e.pointerType === 'mouse') {
     if (rdrag) { orbit(-(e.clientX - rdrag.x) * .006, (e.clientY - rdrag.y) * .005); rdrag = { x: e.clientX, y: e.clientY }; return; }
-    if (CH.on && !CH.touch && !(e.buttons & 1)) CH.on = false; // the button is no longer held
     HAM.touch = false; if (e.target !== cv) { hoverXY = null; return; } hoverXY = [e.clientX, e.clientY]; return;
   }
   if (!touches.has(e.pointerId)) return;
@@ -2021,15 +2016,8 @@ addEventListener('pointermove', e => {
 }, { passive: false });
 const endTouch = e => {
   if (SPIN && e.pointerId === SPIN.id) { if (performance.now() - SPIN.t > 90) WIN.spinV = 0; SPIN = null; cv.style.cursor = WIN.mode ? 'grab' : ''; }
-  if (DRAG && e.pointerId === DRAG.id) { endDrag(); CH.on = false; }
-  else {
-    if (PRESS && e.pointerId === PRESS.id) cancelPress();
-    // a tap that lifts before the wind-up starts is simply a swing
-    if (e.pointerType !== 'mouse' && e.type === 'pointerup' && tapAt && tapAt.id === e.pointerId && touches.size === 1 && !gesture) { clearTimeout(tapTimer); const t = tapAt; tapAt = null; swingAt(t.x, t.y, true, 0); }
-    if (CH.on && (e.pointerType === 'mouse' ? !CH.touch : (CH.touch && e.pointerId === CH.id))) {
-      const power = chargeLevel(), xy = e.pointerType === 'mouse' ? [e.clientX, e.clientY] : CH.xy; CH.on = false;
-      if (e.type === 'pointerup' && xy) swingAt(xy[0], xy[1], e.pointerType !== 'mouse', power); else HAM.hideT = .3; }
-  }
+  if (DRAG && e.pointerId === DRAG.id) endDrag();
+  else if (PRESS && e.pointerId === PRESS.id) { const p = PRESS; cancelPress(); if (e.type === 'pointerup') swingAt(p.x, p.y, p.touch); }
   if (e.pointerType === 'mouse') { if (rdrag) rdrag = null; return; }
   touches.delete(e.pointerId); if (touches.size < 2) gesture = null;
 };
