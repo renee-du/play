@@ -265,7 +265,7 @@ const sfx = (() => {
   }
   /* recorded-sounding takes rendered with earshot (sfx/); the synth versions
      above stay as the bed and as the fallback if a file can't load */
-  const SAMPLES = { dip: 2, plunge: 1, rise: 2, drop: 3, ignite: 1, wind: 1, fire: -1, crackle: -1 };
+  const SAMPLES = { dip: 2, plunge: 1, ignite: 1, wind: 1, fire: -1, crackle: -1 };
   const smp = {};
   function loadSamples() {
     for (const [name, n] of Object.entries(SAMPLES)) {
@@ -389,16 +389,12 @@ const sfx = (() => {
       if (has('dip')) {
         play('dip', { gain: .5, rate: .75 + Math.random() * .15, send: .06 });
         play('plunge', { gain: .35, rate: .7, send: .05, when: .02 });
-        play('rise', { gain: .35, rate: .8, send: .06, when: .35 });
-        for (let i = 0; i < 4; i++) play('drop', { gain: .32 - i * .05, rate: .9 + Math.random() * .4, send: .1, when: 1 + i * (.2 + i * .1) + Math.random() * .08 });
         tone(82, { a: .02, d: .38, vol: .1, glide: 2.4, send: .05 });
         return;
       }
-      // the pot goes into the bucket: a low gloop, a glug of bubbles, then drips
+      // the pot goes into the bucket: just the one low gloop, no bubbling after
       burst({ type: 'lowpass', freq: 280, a: .06, d: .6, vol: .34, sweep: 2.6, send: .06 });
       tone(82, { a: .02, d: .38, vol: .2, glide: 2.4, send: .05 });
-      for (let i = 0; i < 8; i++) bubble(240 + Math.random() * 520, .045 + Math.random() * .03, .05 + i * .065 + Math.random() * .05);
-      for (let i = 0; i < 5; i++) tone(700 + Math.random() * 500, { a: .002, d: .08, vol: .05 - i * .006, glide: 2, send: .7, when: .95 + i * (.16 + i * .09) + Math.random() * .08 });
     },
     splat() { burst({ freq: 1600 + Math.random() * 1200, q: 1.5, d: .06, vol: .08, send: .3 }); },
     ping() { const f = 2400 + Math.random() * 3800; tone(f, { a: .001, d: .6 + Math.random() * .8, vol: .028, send: 1 }); tone(f * 1.51, { a: .001, d: .3, vol: .01, send: 1 }); },
@@ -914,7 +910,7 @@ const shellMat = new THREE.ShaderMaterial({
       float reach = .25 + amt*.95;                                   // how high the fire climbs
       float body = smoothstep(reach, 0., y) * (.55 + .45*amt);
       float f = clamp((body*1.25 - (f1*.75 + f2*.4) + .18) * 3.2, 0., 1.); f *= f;
-      f *= smoothstep(0., .06, y);
+      f *= smoothstep(0., .06, y)*smoothstep(1., .72, y);              // fade out well before the open top edge: no line at the rim of the tube
       f *= mix(.35, 1., smoothstep(.0, .45, vF));                    // soft at the silhouette, no hard tube edge
       vec3 c = mix(vec3(.35,.02,0.), vec3(.95,.25,.02), smoothstep(.0,.35,f));
       c = mix(c, vec3(1.,.62,.18), smoothstep(.35,.75,f));
@@ -2141,9 +2137,9 @@ function shapeStep(dt) {
   let T = pot.T;
   if (S.mode === 'rim' && S.inside) {
     const out = Math.max(0, ax - (S.ax ?? ax));
-    // gradual: a couple of seconds of steady pulling takes it to the thinnest
-    const drive = Math.min(1, out / Math.max(dt, .001) / .6 + Math.max(0, S.pull) * 2);
-    if (drive > 0) T = TMIN + (T - TMIN) * Math.exp(-2.2 * drive * dt);
+    // about a second of steady pulling takes it to the thinnest; a quick pull goes a bit faster
+    const drive = Math.min(1.6, out / Math.max(dt, .001) / .6 + Math.max(0, S.pull) * 2);
+    if (drive > 0) T = TMIN + (T - TMIN) * Math.exp(-3.8 * drive * dt);
     if (S.thicken > 0) T = Math.min(T + S.thicken * .9, .5, pot.R[N - 1] - .12);
   }
   S.ax = ax;
@@ -2293,6 +2289,7 @@ function fireStep(dt) {
   fireLight.color.copy(blackbody(1100 + 150 * fl)); fireLight2.color.copy(blackbody(980));
   const cq = camera.quaternion;
   const toCam = new THREE.Vector3(), P0 = new THREE.Vector3(), P1 = new THREE.Vector3(), tan = new THREE.Vector3(), side = new THREE.Vector3();
+  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(cq);
   const spinA = time * .9, mR = maxR();                           // the whole fire turns round the pot
   for (const f of flames) {
     // each tongue flares and dies on its own cycle, in waves running round the pot,
@@ -2321,8 +2318,10 @@ function fireStep(dt) {
       const sv = k / FSEG;
       pathAt(sv, P0); pathAt(Math.min(1, sv + 1 / FSEG), P1);
       tan.subVectors(P1, P0); if (k === FSEG) { pathAt(sv - 1 / FSEG, P1); tan.subVectors(P0, P1); }
-      tan.normalize(); tan.y += 1.1; tan.normalize(); toCam.copy(camera.position).sub(P0).normalize();   // stay broad to the eye, never edge-on
-      side.crossVectors(tan, toCam).normalize().multiplyScalar(half);
+      tan.normalize(); tan.y += 1.1; tan.normalize();
+      // widen along the screen's horizontal, square to the path: the ribbon always faces the eye
+      // and can never twist edge-on into a thin horizontal streak where it swings toward the camera
+      side.copy(camRight).addScaledVector(tan, -camRight.dot(tan)).normalize().multiplyScalar(half);
       const o = k * 6; pa[o] = P0.x - side.x; pa[o + 1] = P0.y - side.y; pa[o + 2] = P0.z - side.z; pa[o + 3] = P0.x + side.x; pa[o + 4] = P0.y + side.y; pa[o + 5] = P0.z + side.z;
     }
     f.geometry.attributes.position.needsUpdate = true;
@@ -2789,14 +2788,14 @@ async function openPiece(pid) {
     view.disc.scale.setScalar(dr); view.disc.position.y = .001; vGroup.add(view.disc);
     // frame it the way the finished pot is framed on the wheel
     md.g.computeBoundingBox(); const bb = md.g.boundingBox, h = bb.max.y - bb.min.y, w = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
-    const size = Math.max(h * 1.15, w * .95) + .6, cy = bb.min.y + h * .5, el = .3, dist = size * .8 / Math.tan(THREE.MathUtils.degToRad(15));
-    vCam.position.set(0, cy + Math.sin(el) * dist, Math.cos(el) * dist); vCam.lookAt(0, cy - h * .04, 0);
+    const size = Math.max(h * 1.15, w * .95) + .6, cy = bb.min.y + h * .5;
+    view.frame = { size, cy, h };
     view.on = true; still.style.display = 'none'; shView.classList.remove('loading');
   } catch (e) { console.warn('piece', e); }
 }
 function closePiece() {
   view.tok++; view.pid = null; view.on = false; disposeView();
-  shView.classList.add('hide'); document.body.classList.remove('viewing');
+  shView.classList.add('hide'); document.body.classList.remove('viewing'); canvas.style.clipPath = '';
 }
 /* called by the main loop while the shelf is open */
 const _rp = composer.passes[0];
@@ -2804,7 +2803,14 @@ function viewFrame(dt) {
   if (!view.on) return false;
   if (!view.drag) view.v = damp(view.v, SPIN_V, wheelLam, dt);
   if (!view.drag) view.a += view.v * dt; vGroup.rotation.y = view.a;
-  vCam.aspect = innerWidth / innerHeight; vCam.updateProjectionMatrix();
+  // the piece shows in a popup card: clip the canvas to the card, frame the pot to fit it
+  const r = shCard.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const cp = `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round 24px)`;
+  if (canvas.style.clipPath !== cp) canvas.style.clipPath = cp;
+  const f = view.frame, el = .3;
+  const dist = f.size * .8 / Math.tan(THREE.MathUtils.degToRad(15)) / Math.max(.2, Math.min(r.height, r.width) / H);
+  vCam.position.set(0, f.cy + Math.sin(el) * dist, Math.cos(el) * dist); vCam.lookAt(0, f.cy - f.h * .04, 0);
+  vCam.aspect = W / H; vCam.updateProjectionMatrix();
   const sc = _rp.scene, ca = _rp.camera, bl = bloom.enabled; _rp.scene = vScene; _rp.camera = vCam; bloom.enabled = true;
   composer.render();
   _rp.scene = sc; _rp.camera = ca; bloom.enabled = bl;
@@ -2817,13 +2823,17 @@ function updateViewLike() {
 $('#shLike').onclick = e => { e.stopPropagation(); view.pid && toggleLike(view.pid); };
 $('#shViewClose').onclick = e => { e.stopPropagation(); closePiece(); };
 // drag the piece just as the pot is dragged on the wheel
-shView.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; view.drag = true; view.x = e.clientX; view.t = performance.now(); shView.setPointerCapture(e.pointerId); });
-shView.addEventListener('pointermove', e => {
+const shCard = $('#shCard');
+// a click on the dimmed shelf around the card closes it
+shView.addEventListener('pointerdown', e => { if (e.target === shView) closePiece(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && view.pid) closePiece(); });
+shCard.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; view.drag = true; view.x = e.clientX; view.t = performance.now(); shCard.setPointerCapture(e.pointerId); });
+shCard.addEventListener('pointermove', e => {
   if (!view.drag) return; const now = performance.now(), dt = Math.max(.001, (now - view.t) / 1000), dx = e.clientX - view.x;
   view.x = e.clientX; view.t = now; view.v = dx / dt * .004; view.a += dx * .004;
 });
 const endDrag = () => { view.drag = false; view.v = clamp(view.v, -9, 9); };
-shView.addEventListener('pointerup', endDrag); shView.addEventListener('pointercancel', endDrag);
+shCard.addEventListener('pointerup', endDrag); shCard.addEventListener('pointercancel', endDrag);
 
 /* ---------- connecting to the shared shelf (only inside a Claude artifact) ---------- */
 $('#board').onclick = addToShelf;
