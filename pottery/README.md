@@ -1,6 +1,6 @@
 # Clay
 
-A pottery game, all on one wheel. You throw a pot from a lump of clay, watch it dry hard in a time-lapse, then glaze it by dipping, brushing and blowing glaze bubbles, or type a few words to have a design painted on it. Last, flames engulf the pot right where it sits and it comes out finished. Sounds are rendered with [earshot](https://github.com/Leonxlnx/earshot) (`sfx/`).
+A pottery game, all on one wheel. You throw a pot from a lump of clay, watch it dry hard in a time-lapse, then glaze it by dipping, brushing and blowing glaze bubbles, or type a few words to have a design painted on it. Last, flames engulf the pot right where it sits and it comes out finished. Sounds are rendered with [earshot](https://github.com/Leonxlnx/earshot) (`sfx/`). The room is a 360° photograph, "Brown Photostudio 05" by Sergej Majboroda from Poly Haven (CC0), in `env/`.
 
 Open `index.html` from any static server. The game is plain ES modules plus three.js, loaded from jsDelivr, with no build step.
 

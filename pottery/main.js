@@ -21,6 +21,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GroundedSkybox } from 'three/addons/objects/GroundedSkybox.js';
 import { ClayDesign } from './design.js';
 
 /* ---------- small helpers ---------- */
@@ -381,7 +382,7 @@ const sfx = (() => {
     pop(size = 1) {
       // a bright click as the film breaks, a tiny rising pip, a soft wet tap of glaze
       const p = 1 / clamp(size, .5, 2) * (.85 + Math.random() * .3);
-      if (has('pop')) { play('pop', { gain: .4, rate: p, send: .35, pan: (Math.random() - .5) * .5 }); burst({ type: 'lowpass', freq: 900, a: .002, d: .05, vol: .04, send: .2, when: .008 }); return; }
+      if (has('pop')) { play('pop', { gain: .3, rate: p * 1.25, send: .4, pan: (Math.random() - .5) * .5 }); burst({ type: 'lowpass', freq: 900, a: .002, d: .05, vol: .04, send: .2, when: .008 }); return; }
       burst({ type: 'highpass', freq: 2500, a: .0005, d: .01, vol: .12, send: .25 });
       tone(1150 * p, { a: .001, d: .03, vol: .09, glide: 2.1, send: .45 });
       burst({ type: 'lowpass', freq: 900, a: .002, d: .05, vol: .05, send: .2, when: .008 });
@@ -492,6 +493,41 @@ Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near:
 scene.add(sun, sun.target);
 const skyFill = new THREE.DirectionalLight(0xd6e4ff, .55); skyFill.position.set(-8, 9, -4); scene.add(skyFill);
 
+/* =============================================================================
+   THE ROOM — a real place: a 360° photograph of a sunlit studio (Poly Haven,
+   CC0, "Brown Photostudio 05") projected onto a grounded dome, so the wheel
+   stands on a real floor with sun coming through sheer curtains behind it.
+   The same photograph, kept in high dynamic range, lights the clay and glaze.
+   ========================================================================== */
+const ROOM_YAW = 2.54;                 // turns the room so its sunlit windows sit behind the wheel
+const SUN_DIR = (() => { const d = new THREE.Vector3(.88, .219, .422).normalize(); return d.applyAxisAngle(new THREE.Vector3(0, 1, 0), ROOM_YAW); })();
+let roomSky = null;
+new THREE.TextureLoader().load('env/room.jpg', tex => {
+  tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  roomSky = new GroundedSkybox(tex, 7.6, 70, 128);
+  roomSky.material.toneMapped = false; roomSky.material.fog = false; roomSky.material.depthWrite = false;
+  roomSky.position.y = FLOOR_Y + 7.6 - .01; roomSky.rotation.y = ROOM_YAW; roomSky.renderOrder = -1;
+  studio.add(roomSky);
+});
+fetch('env/env.json').then(r => r.json()).then(j => {
+  const bin = atob(j.rgbe), n = j.w * j.h, data = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const e = bin.charCodeAt(i * 4 + 3);
+    const f = e ? Math.pow(2, e - 136) : 0;
+    data[i * 4] = bin.charCodeAt(i * 4) * f; data[i * 4 + 1] = bin.charCodeAt(i * 4 + 1) * f; data[i * 4 + 2] = bin.charCodeAt(i * 4 + 2) * f; data[i * 4 + 3] = 1;
+  }
+  const t = new THREE.DataTexture(data, j.w, j.h, THREE.RGBAFormat, THREE.FloatType);
+  t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.LinearSRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.flipY = true; t.needsUpdate = true;
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(t).texture; pm.dispose(); t.dispose();
+}).catch(e => console.warn('room light', e));
+scene.environmentRotation.y = ROOM_YAW;
+// shadows of the wheel and pot fall on the photographed floor
+const shadowCatcher = new THREE.Mesh(new THREE.CircleGeometry(22, 64).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: .32, color: 0x2a1c12 }));
+shadowCatcher.position.y = FLOOR_Y + .005; shadowCatcher.receiveShadow = true; studio.add(shadowCatcher);
+// the sun comes from the windows in the photograph
+sun.position.copy(SUN_DIR).multiplyScalar(26); sun.target.position.set(0, 0, 0); sun.intensity = 1.6;
+
+
 /* shelves of work in the back: greenware, bisque and glazed pieces */
 {
   const plankM = new THREE.MeshStandardMaterial({ color: 0x8a6646, roughness: .75, map: woodTex });
@@ -583,6 +619,14 @@ const dust = (() => {
   const pts = new THREE.Points(g, m); pts.frustumCulled = false; studio.add(pts); return pts;
 })();
 
+// the old built room steps aside for the photograph: only lights, the dust
+// in the sunbeam and the shadow catcher stay
+for (const c of [...studio.children]) if (!c.isLight && c !== dust && c !== shadowCatcher) c.visible = false;
+lampLight.visible = false;
+// the window light (with its leaf pattern) comes from the photograph's windows
+key.position.copy(SUN_DIR).multiplyScalar(17); key.position.y = Math.max(key.position.y, 7);
+dust.material.uniforms.dir.value.subVectors(key.target.position, key.position).normalize();
+hemi.intensity = .35;
 /* ---------- the wheel: cast aluminium head with bat pins, a two-piece
    grey splash pan full of slurry, a powder-coated cabinet, a pedal,
    a tray with tools, a bucket of water ---------- */
@@ -740,10 +784,12 @@ const shellMat = new THREE.ShaderMaterial({
     float fbm(vec2 p, float per){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*nw(p, per); p*=2.; per*=2.; a*=.5; } return s; }
     void main(){
       float y = vUv.y;
-      vec2 q = vec2(vUv.x*12., y*3.2 - time*2.6 + seed*7.);
+      // a vortex: the fire twists as it climbs and the whole column turns
+      float sx = fract(vUv.x + y*.55 + y*y*.25 + time*.11);
+      vec2 q = vec2(sx*12., y*3.2 - time*2.6 + seed*7.);
       vec2 warp = vec2(fbm(q*.7 + vec2(0., -time*.6), 8.4), fbm(q*.7 + vec2(5.2, 1.3 - time*.8), 8.4));
       float f1 = fbm(q + warp*1.6, 12.);
-      float f2 = fbm(vec2(vUv.x*24., y*6. - time*4.1 + seed*3.) + warp, 24.);
+      float f2 = fbm(vec2(sx*24., y*6. - time*4.1 + seed*3.) + warp, 24.);
       float reach = .25 + amt*.95;                                   // how high the fire climbs
       float body = smoothstep(reach, 0., y) * (.55 + .45*amt);
       float f = clamp((body*1.25 - (f1*.75 + f2*.4) + .18) * 3.2, 0., 1.); f *= f;
@@ -789,8 +835,8 @@ const smokeMat = new THREE.ShaderMaterial({
     float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
     void main(){ vec2 c = vUv - .5; float d = length(c);
       float k = n(vUv*4. + vS*20. + time*.3)*.6 + n(vUv*9. - vS*7.)*.4;
-      float a = smoothstep(.5, .1, d + (k - .5)*.35) * sin(vL*3.14159) * .55;
-      gl_FragColor = vec4(vec3(.16,.14,.13)*(.8+k*.4), a); }`,
+      float a = smoothstep(.5, .1, d + (k - .5)*.35) * sin(vL*3.14159) * .2;
+      gl_FragColor = vec4(vec3(.52,.48,.45)*(.8+k*.4), a); }`,
 });
 const SMOKE = 22;
 const smoke = new THREE.Group(); pit.add(smoke);
@@ -807,7 +853,7 @@ for (let i = 0; i < SMOKE; i++) {
    its streaks and variegation run to.
    ========================================================================== */
 const CLAYS = [
-  { id: 'stoneware', wet: '#8b7766', dry: '#cdbca6', bisque: '#e0cdb2', fired: '#d3b99c', flash: '#b98c62', speck: 0, speckCol: '#6a5241' },
+  { id: 'stoneware', wet: '#968a80', dry: '#cdbca6', bisque: '#e0cdb2', fired: '#d3b99c', flash: '#b98c62', speck: 0, speckCol: '#6a5241' },
 ].map(c => ({ ...c, wetC: hx(c.wet), dryC: hx(c.dry), bisqueC: hx(c.bisque), firedC: hx(c.fired), flashC: hx(c.flash), speckC: hx(c.speckCol) }));
 
 const GLAZES = [
@@ -839,7 +885,7 @@ const G = GLAZES.length;
 const N = 72, RIM = 16, INNER = 64, FIL = 8, FLOORN = 10;
 const P = 1 + N + RIM + INNER + FIL + FLOORN;
 const K = 160;
-const FOOT = .035, TMIN = .085;
+const FOOT = .035, TMIN = .06;
 const pot = { R: new Float32Array(N), H: 1.3, T: .45, F: .3, depth: 0, open: 0, dome: .6, wob: 1, irr: 1, V0: 0 };
 const pr = new Float32Array(P), py = new Float32Array(P), pnr = new Float32Array(P), pny = new Float32Array(P), PV = new Float32Array(P);
 const SEG = { outer0: 1, rim0: 1 + N, inner0: 1 + N + RIM, fil0: 1 + N + RIM + INNER, floor0: 1 + N + RIM + INNER + FIL };
@@ -995,18 +1041,28 @@ const potMat = new THREE.MeshPhysicalMaterial({
 });
 /* clay grain: fine noise mixed into the bump and the colour, scaled by the
    grain amount in surfTex.b (raw clay is gritty, glaze covers it) */
+/* wet throwing lines, far finer than the grid: long scratchy streaks round
+   the pot where fingers and sponge dragged slip, each catching the light */
+const wetU = { value: 1 };
 potMat.onBeforeCompile = sh => {
+  sh.uniforms.wetK = wetU;
   const noise = `
     float gHash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
     float gNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
       return mix(mix(gHash(i), gHash(i+vec2(1,0)), f.x), mix(gHash(i+vec2(0,1)), gHash(i+vec2(1,1)), f.x), f.y); }
-    float grainN(vec2 uv){ vec2 p = uv*vec2(1100.,760.); return gNoise(p)*.6 + gNoise(p*2.3+7.)*.4; }`;
+    float grainN(vec2 uv){ vec2 p = uv*vec2(1100.,760.); return gNoise(p)*.6 + gNoise(p*2.3+7.)*.4; }
+    uniform float wetK;
+    // streaks: stretched noise, long round the pot (u) and very thin up it (v)
+    float streakN(vec2 uv){ float a = gNoise(vec2(uv.x*22., uv.y*1400.)), b = gNoise(vec2(uv.x*55. + 3., uv.y*2600.)), c = gNoise(vec2(uv.x*9. + 7., uv.y*520.));
+      return (a*.5 + b*.3 + c*.2); }
+    float wetMask(vec2 uv){ return wetK * step(uv.y, .46); }`;
   sh.fragmentShader = sh.fragmentShader
-    .replace('vec2 dHdxy_fwd()', `${'float grainH(vec2 uv){ vec4 t = texture2D(bumpMap, uv); return t.x + (grainN(uv) - .5) * t.z * .035; }'}
+    .replace('vec2 dHdxy_fwd()', `${'float grainH(vec2 uv){ vec4 t = texture2D(bumpMap, uv); return t.x + (grainN(uv) - .5) * t.z * .035 + (streakN(uv) - .5) * .04 * wetMask(uv); }'}
 vec2 dHdxy_fwd()`)
     .replace(/texture2D\( bumpMap, (vBumpMapUv[^)]*)\)\.x/g, 'grainH( $1 )')
     .replace('#include <common>', '#include <common>\n' + noise)
-    .replace('diffuseColor *= sampledDiffuseColor;', 'diffuseColor *= sampledDiffuseColor;\n\t{ float ga = texture2D(bumpMap, vMapUv).z; diffuseColor.rgb *= 1. + (grainN(vMapUv*.12) - .5) * .06 * ga; }');
+    .replace('diffuseColor *= sampledDiffuseColor;', 'diffuseColor *= sampledDiffuseColor;\n\t{ float ga = texture2D(bumpMap, vMapUv).z; diffuseColor.rgb *= 1. + (grainN(vMapUv*.12) - .5) * .06 * ga; float sk = streakN(vMapUv); diffuseColor.rgb *= 1. + (sk - .5) * .16 * wetMask(vMapUv); }')
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t{ float sk = streakN(vMapUv); roughnessFactor = mix(roughnessFactor, roughnessFactor * (.55 + .9 * (1. - smoothstep(.45, .75, sk))), wetMask(vMapUv)); }');
 };
 const potMesh = new THREE.Mesh(potGeo, potMat); potMesh.castShadow = true; potMesh.receiveShadow = true; potMesh.frustumCulled = false;
 wob.add(potMesh);
@@ -1060,10 +1116,12 @@ function ring(u, v, rad, g, amount) {
   for (let j = Math.max(0, jc - span); j <= Math.min(SH - 1, jc + span); j++) {
     const dy = (j - j0) * rowDs[j]; if (Math.abs(dy) > R2) continue;
     const colW = TAU * Math.max(rowR[j], .02) / SW, half = Math.min(SW / 2, Math.sqrt(R2 * R2 - dy * dy) / colW), i0 = u * SW - .5;
+    // the ring is never thinner than about one and a half cells, so it lands soft, not as broken pixels
+    const sig = Math.max(.14, 1.5 * Math.max(colW, rowDs[j]) / rad);
     for (let i = Math.ceil(i0 - half); i <= Math.floor(i0 + half); i++) {
       const dx = (i - i0) * colW, d = Math.sqrt(dx * dx + dy * dy) / rad, c = j * SW + ((i % SW) + SW) % SW;
-      const w = Math.exp(-(((d - 1) / .12) ** 2)) + (d < 1 ? .18 : 0);
-      if (w > .02) depositCell(c, g, amount * w * (.7 + .6 * nFine[c]), 0);
+      const w = Math.exp(-(((d - 1) / sig) ** 2)) * (.12 / sig + .2) + .16 * smooth(1.05, .8, d);
+      if (w > .02) depositCell(c, g, amount * w * (.8 + .4 * nBlot[c]), 0);
     }
   }
 }
@@ -1217,8 +1275,11 @@ function fired(c, t, inv, base, ridge, br, bg, bb, sp, cl) {
     const z = GLAZES[k]; if (f > maxf) maxf = f;
     const d = smooth(.05, .95 * z.depth, te);
     let cr = lerp(z.thinC[0], z.thickC[0], d), cg = lerp(z.thinC[1], z.thickC[1], d), cb = lerp(z.thinC[2], z.thickC[2], d);
-    const vv = smooth(.4, .75, st * .7 + fe * .4 - .05 + (st2 - .5) * .25) * z.varAmt * (.35 + .65 * d);
+    const vv = smooth(.35, .8, st * .75 + fe * .45 - .08 + (st2 - .5) * .35) * z.varAmt * (.4 + .6 * d);
     cr = lerp(cr, z.variC[0], vv); cg = lerp(cg, z.variC[1], vv); cb = lerp(cb, z.variC[2], vv);
+    // stippled mottling: the paler colour floats up through the deep one in fine spots
+    const stip = smooth(.5, .7, fe * .8 + (st - .5) * .4 + (nBlot[c] - .5) * .3) * (.35 + .65 * z.varAmt) * smooth(.2, .8, d) * .7;
+    cr = lerp(cr, z.variC[0] * 1.05, stip); cg = lerp(cg, z.variC[1] * 1.05, stip); cb = lerp(cb, z.variC[2] * 1.05, stip);
     r += f * cr; g += f * cg; b += f * cb; ro += f * z.rough; gl += f * z.gloss; op += f * z.opacity; cry += f * z.crystal;
   }
   const m = 1 - maxf;
@@ -1233,7 +1294,11 @@ function fired(c, t, inv, base, ridge, br, bg, bb, sp, cl) {
     const k = crystF[c] * cry * smooth(.4, 1, te) * .85; r = lerp(r, cr, k); g = lerp(g, cg, k); b = lerp(b, cb, k);
   }
   // where the glaze breaks thin on the rim it goes amber, like iron in the clay coming through
-  if (rimB > 0) { const k = rimB * .55 * (1 - smooth(.5, 1.4, t)); r = lerp(r, .62, k); g = lerp(g, .42, k); b = lerp(b, .2, k); }
+  if (rimB > 0) { const k = rimB * .7 * (1 - smooth(.6, 1.6, t)); r = lerp(r, .4, k); g = lerp(g, .24, k); b = lerp(b, .12, k); }
+  // the throwing lines show through as darker breaks where the glaze runs thin over them
+  { const k = smooth(.2, .65, ridge) * .28 * (1 - smooth(.8, 1.8, t)); r = lerp(r, r * .55 + .1, k); g = lerp(g, g * .5 + .06, k); b = lerp(b, b * .45 + .03, k); }
+  // iron specks from the clay bleeding up through the glaze
+  if (speckF[c] > 0) { const k = speckF[c] * .35; r = lerp(r, .28, k); g = lerp(g, .17, k); b = lerp(b, .09, k); }
   // transparency: thin or clear glaze takes the colour of the clay under it
   const bl = (.3 * br + .59 * bg + .11 * bb) / .8;
   const tr = 1 - op;
@@ -1443,7 +1508,7 @@ const show = (el, on) => el.classList.toggle('hide', !on);
 
 const TOOLS = [
   // dip: a bucket of glaze
-  { id: 'dip', icon: '<path d="M5 9h14l-1.5 9.8a2 2 0 0 1-2 1.7H8.5a2 2 0 0 1-2-1.7z"/><path d="M5.5 9c0-3 2.9-5.5 6.5-5.5S18.5 6 18.5 9"/><path d="M7.4 13c1.5.9 3 1.3 4.6 1.3s3.1-.4 4.6-1.3"/>' },
+  { id: 'dip', icon: '<path d="M7 8.2a5 5 0 0 1 10 0"/><path d="M4.8 8.2h14.4"/><path d="M6 8.2l1.3 10.3a1.7 1.7 0 0 0 1.7 1.5h6a1.7 1.7 0 0 0 1.7-1.5L18 8.2"/><path d="M10 8.2v3.1a1 1 0 0 0 2 0V8.2"/>' },
   // brush: a pointed liner brush
   { id: 'brush', icon: '<path d="M19.5 3.5l1.2 1.2-7.4 8.2-2-2z"/><path d="M10.9 11.3c-2.6-.6-5 1-5 4 0 1.9-1.4 3.4-2 4 3 .6 6.6 0 8-2 1.2-1.7 1-3.8-1-6z"/>' },
   // bubbles
@@ -1521,6 +1586,10 @@ function setStage(s) {
   show($('#glazeUI'), s === 'glaze'); show($('#revealUI'), s === 'done');
   show(stepsEl, s !== 'done');
   show(nextBtn, false);
+  // the next button names where it goes: the next step's icon, then the arrow
+  { const to = s === 'throw' ? STEP_ICONS[1] : s === 'glaze' ? STEP_ICONS[2] : null;
+    nextBtn.innerHTML = (to ? `<svg class="to" viewBox="0 0 24 24">${to}</svg>` : '') + '<svg viewBox="0 0 24 24"><path d="M5 12h13.5"/><path d="M13 6.5l5.5 5.5-5.5 5.5"/></svg>';
+    nextBtn.setAttribute('aria-label', s === 'throw' ? 'Next: glaze' : s === 'glaze' ? 'Next: fire' : 'Next'); }
   ENTER[s] && ENTER[s]();
 }
 
@@ -1545,9 +1614,9 @@ function moundProfile(c) {
 
 function useStudio() {
   studio.visible = true; wheel.visible = true; embers.visible = false; for (const f of flames) f.visible = false; for (const sh of fireShells) sh.visible = false; coals.visible = false; for (const s of smokeP) { s.m.visible = false; s.life = 0; } fireLight.intensity = fireLight2.intensity = 0;
-  scene.environmentIntensity = .95; scene.background.set(0x8c7d6c); scene.fog.color.set(0x8c7d6c); fogBase = .0035;
+  scene.environmentIntensity = 1; if (roomSky) roomSky.material.color.setScalar(1); scene.background.set(0xb9a994); scene.fog.color.set(0xc9bba8); fogBase = .0035;
   key.intensity = 4.2; key.color.set(0xffe2bd); key.position.copy(STUDIO_KEY); key.target.position.set(0, .6, 0);
-  rim.intensity = 2.2; rim2.intensity = 1.2; hemi.intensity = 1.05; bounce.intensity = .5; lampLight.intensity = 14; sun.intensity = 1.6; skyFill.intensity = .55; sunBeams[0].material.uniforms.k.value = 1;
+  rim.intensity = 2.2; rim2.intensity = 1.2; hemi.intensity = .35; bounce.intensity = .3; lampLight.intensity = 0; sun.intensity = 1.6; skyFill.intensity = .55; sunBeams[0].material.uniforms.k.value = 1;
   sfx.roar(0); sfx.squelch(0); sfx.brush(0);
   dust.visible = true; bloom.enabled = true; bloom.strength = BLOOM_BASE; grade.uniforms.heat.value = 0; grade.uniforms.warm.value = 0; renderer.toneMappingExposure = 1;
   potMat.emissive.setRGB(0, 0, 0);
@@ -1576,11 +1645,10 @@ const ENTER = {
         key.position.set(Math.cos(a0 + day * 1.5) * r, STUDIO_KEY.y - day * 3, Math.sin(a0 + day * 1.5) * r);
         key.intensity = 4.2 * (1 - .5 * day);
         key.color.setRGB(1, lerp(.89, .62, day), lerp(.74, .42, day));
-        lampLight.intensity = 14 * (1 - .7 * smooth(.2, .5, raw) * smooth(.9, .6, raw));
-        rig.yaw = day * .7;
+        
         S.wind = 1 + day * 5;
       }, () => {
-        key.position.copy(STUDIO_KEY); key.color.set(0xffe2bd); key.intensity = 4.2; lampLight.intensity = 14;
+        key.position.copy(STUDIO_KEY); key.color.set(0xffe2bd); key.intensity = 4.2;
         bottomDisc.material.color.setRGB(...look.clay.bisqueC, THREE.SRGBColorSpace);
         setStage('glaze');
       }, k => k);
@@ -1677,14 +1745,16 @@ function shapeStep(dt) {
   if (S.mode === 'rim') {
     const Ht = clamp(S.H0 + (p.y - S.y0), .9, 4.6);
     pot.H = damp(pot.H, Ht, 5, dt);
-    const rt = clamp(ax - S.off * decay, pot.T + .16, 2.4);
+    const rt = clamp(ax - S.off * decay, pot.T + .12, 2.4);
+    S.pull = rt - pot.R[N - 1];
     const k = 1 - Math.exp(-6 * dt);
     for (let i = 0; i < N; i++) { const w = Math.exp(-(((N - 1 - i) / (N * .17)) ** 2)); pot.R[i] += (rt - pot.R[i]) * w * k; }
     fi = N - 1;
   } else {
     const y = clamp(p.y, 0, pot.H);
     fi = (y - FOOT) / (pot.H - FOOT) * (N - 1);
-    const rt = clamp(ax - S.off * decay, pot.T + .15, 2.4);
+    const rt = clamp(ax - S.off * decay, pot.T + .11, 2.4);
+    S.pull = rt - pot.R[clamp(Math.round(fi), 0, N - 1)];
     const k = 1 - Math.exp(-7 * dt), sig = N * .11;
     for (let i = 0; i < N; i++) { const w = Math.exp(-(((i - fi) / sig) ** 2)); pot.R[i] += (rt - pot.R[i]) * w * k; }
   }
@@ -1694,7 +1764,12 @@ function shapeStep(dt) {
   for (let i = 1; i < N; i++) R[i] = clamp(R[i], R[i - 1] - maxd, R[i - 1] + maxd);
   for (let i = N - 2; i >= 0; i--) R[i] = clamp(R[i], R[i + 1] - maxd, R[i + 1] + maxd);
   R[0] = clamp(R[0], .55, 2.1);
-  for (let i = 1; i < N; i++) R[i] = clamp(R[i], pot.T + .13, 2.4);
+  for (let i = 1; i < N; i++) R[i] = clamp(R[i], pot.T + .1, 2.4);
+  // pulling outward thins the wall: fingers squeeze clay off into slurry
+  if (S.pull > .02) {
+    const Vmin = volume(TMIN + .015);
+    pot.V0 = Math.max(Vmin, pot.V0 * (1 - clamp(S.pull, 0, 1.2) * 1.1 * dt));
+  }
   pot.T = solveT();
   if (pot.T < TMIN) { pot.R.set(prevR); pot.H = prevH; pot.T = prevT; buzz(8); }
   pot.depth = pot.H - pot.F;
@@ -1719,9 +1794,9 @@ function shapeDown() {
 
 /* ---------- glazing ---------- */
 function glazeDown() {
-  if (GS.tool === 'dip') { GS.used.dip = true; S.interacted = true; const p = potPlanePoint(input.x, input.y); if (p && !GS.sweep) { GS.dipY = clamp(p.y, .18, pot.H + .1); dipLine.visible = true; } return; }
+  if (GS.tool === 'dip') { GS.used.dip = true; S.interacted = true; const p = potPlanePoint(input.x, input.y); if (p && !GS.sweep) { GS.dipY = clamp(p.y, .01, pot.H + .1); dipLine.visible = true; } return; }
   const h = rayPot(input.x, input.y);
-  if (h) { GS.active = true; GS.last = h; GS.bubT = 0; GS.used[GS.tool] = true; S.interacted = true; if (GS.tool === 'bubbles') blowBubble(); }
+  if (h) { GS.active = true; GS.last = h; GS.bubT = 0; GS.used[GS.tool] = true; S.interacted = true; if (GS.tool === 'bubbles') for (let i = 0; i < 5; i++) blowBubble(); }
   else GS.spinning = true;
 }
 function glazeUp() {
@@ -1752,10 +1827,10 @@ function blowBubble() {
   const g = GS.g, col = new THREE.Color().setRGB(...mix3(GLAZES[g].rawC, [1, 1, 1], .35), THREE.SRGBColorSpace);
   const to = h.point.clone(), toCam = camera.position.clone().sub(to).normalize();
   const from = to.clone().addScaledVector(toCam, rr(1, 1.8)).add(new THREE.Vector3(rr(-.4, .4), rr(-.5, -.1), rr(-.4, .4)));
-  const r = rr(.06, .2), uu = h.u + rr(-.03, .03), vv = clamp(h.v + rr(-.04, .04), .02, .45);
+  const r = rr(.05, .17), uu = h.u + rr(-.05, .05), vv = clamp(h.v + rr(-.06, .06), .02, .45);
   to.addScaledVector(toCam, r * .6);
   if (blist.length >= BMAX) return;
-  blist.push({ from, to, p: from.clone(), t: 0, dur: rr(.55, 1), r, s: 0, ph: rnd() * 9, col, pop: () => {
+  blist.push({ from, to, p: from.clone(), t: 0, dur: rr(.28, .5), r, s: 0, ph: rnd() * 9, col, pop: () => {
     ring(uu, vv, r * rr(.75, 1), g, rr(.55, .9)); texDirty = true; sfx.pop(r * 8);
     for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; spawn({ x: to.x, y: to.y, z: to.z, vx: Math.cos(a) * rr(.8, 1.6), vy: rr(.1, 1.2), vz: Math.sin(a) * rr(.8, 1.6), s: rr(.006, .014), c: GLAZES[g].rawC, floor: -.4, life: .45 }); }
   } });
@@ -1763,7 +1838,7 @@ function blowBubble() {
 function glazeStep(dt) {
   if (!GS.spinning && !designBusy && wheelTarget !== .25) wheelTarget = .9;
   if (GS.dipY != null && input.down) {
-    const p = potPlanePoint(input.x, input.y); if (p) GS.dipY = clamp(p.y, .18, pot.H + .1);
+    const p = potPlanePoint(input.x, input.y); if (p) GS.dipY = clamp(p.y, .01, pot.H + .1);
     const r = Rat(Math.min(GS.dipY, pot.H)) + .07; dipLine.position.y = GS.dipY; dipLine.scale.set(r, 1, r);
     dipLine.material.opacity = .6 + .25 * Math.sin(time * 6);
     updateDipPreview(GS.dipY); dipPrev.visible = true; dipPrevMat.opacity = damp(dipPrevMat.opacity, .82, 12, dt);
@@ -1785,7 +1860,7 @@ function glazeStep(dt) {
       for (let s = 1; s <= steps; s++) { const k = s / steps; splat((GS.last.u + du * k + 1) % 1, GS.last.v + dv * k, .09, g, (.9 * dt + .02) / steps * 3, 0); }
       sfx.brush(clamp(.3 + Math.hypot(du, dv) / Math.max(dt, .001) * .5, 0, 1));
     } else if (GS.tool === 'bubbles' && h) {
-      GS.bubT += dt; if (GS.bubT > .16) { GS.bubT = 0; blowBubble(); sfx.blow(); }
+      GS.bubT += dt; if (GS.bubT > .1) { GS.bubT = 0; blowBubble(); blowBubble(); sfx.blow(); }
     }
     if (h) GS.last = h;
   } else if (stage === 'glaze') { sfx.squelch(0); if (!GS.revealing) sfx.brush(0); }
@@ -1820,7 +1895,7 @@ function fireStep(dt) {
   fireLight.color.copy(blackbody(1100 + 150 * fl)); fireLight2.color.copy(blackbody(980));
   const cq = camera.quaternion;
   for (const f of flames) {
-    const u = f.userData, a = u.a + Math.sin(time * .7 + u.a) * .1;
+    const u = f.userData, a = u.a + time * (.9 + .3 * Math.sin(u.ph)) + Math.sin(time * .7 + u.a) * .1;   // tongues orbit the pot
     const rr0 = u.r * (maxR() + .2);
     f.position.set(Math.cos(a) * rr0, 0, Math.sin(a) * rr0);
     f.quaternion.copy(cq);
@@ -1834,9 +1909,9 @@ function fireStep(dt) {
   potMat.emissive.copy(blackbody(950 + 250 * glowK)).multiplyScalar(glowK * .55);
   embers.material.uniforms.heat.value = amt;
   // smoke as the flames die down
-  if (t > 1 && t < 6.8 && rnd() < dt * (t < 4.2 ? 4 : 7)) {
+  if (t > 3.6 && t < 6.6 && rnd() < dt * (t < 4.4 ? 1 : 3)) {
     const s = smokeP.find(s => s.life <= 0), hot = t < 4.2;
-    if (s) { s.t = 0; s.life = rr(2.4, 3.4); s.x = rr(-.9, .9); s.z = rr(-.9, .9); s.y = hot ? pot.H + rr(2.4, 3.6) : pot.H * rr(.3, .9); s.vy = rr(.8, 1.5); s.s = rr(1.4, 2.6); s.m.visible = true; }
+    if (s) { s.t = 0; s.life = rr(2.4, 3.4); s.x = rr(-.9, .9); s.z = rr(-.9, .9); s.y = hot ? pot.H + rr(2.4, 3.6) : pot.H * rr(.3, .9); s.vy = rr(.8, 1.5); s.s = rr(.9, 1.6); s.m.visible = true; }
   }
   for (const s of smokeP) {
     if (s.life <= 0) { s.m.visible = false; continue; }
@@ -1854,9 +1929,9 @@ function fireStep(dt) {
   rig.yaw = damp(rig.yaw, -.25 + t * .03, .5, dt);
   // the room goes dim behind the fire and comes back after
   const dim = smooth(0, 1.2, t) * smooth(6.6, 5, t);
-  key.intensity = 4.2 * (1 - .8 * dim); lampLight.intensity = 14 * (1 - .65 * dim); hemi.intensity = 1.05 * (1 - .7 * dim); sun.intensity = 1.6 * (1 - .75 * dim); skyFill.intensity = .55 * (1 - .7 * dim); sunBeams[0].material.uniforms.k.value = 1 - .8 * dim;
+  key.intensity = 4.2 * (1 - .8 * dim);  hemi.intensity = .35 * (1 - .7 * dim); if (roomSky) roomSky.material.color.setScalar(1 - .72 * dim); sun.intensity = 1.6 * (1 - .75 * dim); skyFill.intensity = .55 * (1 - .7 * dim); sunBeams[0].material.uniforms.k.value = 1 - .8 * dim;
   rim.intensity = 2.2 * (1 - .8 * dim); rim2.intensity = 1.2 * (1 - .8 * dim); bounce.intensity = .5 * (1 - dim);
-  scene.environmentIntensity = .95 * (1 - .75 * dim);
+  scene.environmentIntensity = 1 * (1 - .75 * dim);
   if (t > FIRE_T && !S.done) {
     S.done = true; setStage('done');
   }
@@ -1970,7 +2045,7 @@ function loop(now) {
   if (S.download) { S.download = false; canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'my-pot.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }); }
 }
 function update(dt) {
-  time += dt; frameN++;
+  time += dt; frameN++; wetU.value = look.wet;
   stageT += dt; S.idle = (S.idle || 0) + dt;
   runTweens(dt);
   UPDATE[stage] && UPDATE[stage](dt);

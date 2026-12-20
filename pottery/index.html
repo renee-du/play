@@ -34,10 +34,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 .corner svg,.round svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #sound[aria-pressed="false"] .on,#sound[aria-pressed="true"] .off{display:none}
 
-#next{position:fixed;z-index:4;right:calc(env(safe-area-inset-right,0px) + 26px);bottom:calc(env(safe-area-inset-bottom,0px) + 26px);width:64px;height:64px;border-radius:50%;border:0;background:var(--paper);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0;box-shadow:0 12px 28px -10px rgba(0,0,0,.7);transition:opacity .5s,transform .5s cubic-bezier(.2,1.6,.4,1),visibility .5s}
+#next{position:fixed;z-index:4;right:calc(env(safe-area-inset-right,0px) + 26px);bottom:calc(env(safe-area-inset-bottom,0px) + 26px);height:58px;border-radius:29px;border:0;background:var(--paper);color:var(--ink);display:flex;align-items:center;gap:6px;cursor:pointer;padding:0 20px 0 18px;box-shadow:0 12px 28px -10px rgba(0,0,0,.7);transition:opacity .5s,transform .5s cubic-bezier(.2,1.6,.4,1),visibility .5s}
 #next.hide{transform:scale(.5)}
 #next:hover{transform:scale(1.06)}
-#next svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#next .to{opacity:.62}
+#next svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
 #ghost{position:fixed;z-index:3;left:0;top:0;width:52px;height:52px;margin:-26px 0 0 -26px;pointer-events:none;opacity:0;will-change:transform,opacity}
 #ghost::before{content:'';position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,rgba(255,250,240,.72) 0 24%,rgba(255,250,240,.18) 40%,rgba(255,250,240,0) 70%)}
