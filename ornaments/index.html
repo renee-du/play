@@ -16,6 +16,11 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .tools svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .tools button[aria-pressed="false"] .on,.tools button[aria-pressed="true"] .off{display:none}
 .tools button.hide{display:none}
+.dock{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}
+.dock button:not(.hide){animation:rise .6s ease both}
+.flash{position:fixed;inset:0;z-index:3;background:#fff;opacity:0;pointer-events:none}
+.flash.go{animation:flash .7s ease-out}
+@keyframes flash{0%{opacity:.55}100%{opacity:0}}
 #window:not(.hide){animation:rise .6s ease both}
 /* the share button arrives with a soft glow, so it can be found without words */
 #share:not(.hide){animation:rise .6s ease both,beckon 2.4s ease-in-out .6s 3;color:#8a6a2e}
@@ -34,6 +39,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .card img{display:block;width:100%;max-height:52vh;object-fit:cover;border-radius:10px;background:#e9e5df}
 .card input{display:block;width:100%;box-sizing:border-box;margin:12px 0 10px;border:0;border-bottom:1px solid #d9d3cb;background:transparent;font:italic 22px/1.3 "Cormorant Garamond",Georgia,serif;color:#2f2b28;padding:6px 2px;outline:none;text-align:center}
 .card input{-webkit-user-select:text;user-select:text}
+.count{margin:-6px 0 10px;text-align:center;font:12px/1 system-ui,-apple-system,sans-serif;color:#a39a91;font-variant-numeric:tabular-nums}
+.count.full{color:#9a6a5a}
 .card input:focus{border-color:#8f8479}
 .card input::placeholder{color:#b9b1a8}
 .row{display:flex;gap:8px;justify-content:center;align-items:center}
@@ -43,9 +50,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .pill:focus-visible,.gal button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .msg{min-height:18px;margin-top:8px;text-align:center;font:13px/1.4 system-ui,-apple-system,sans-serif;color:#9a6a5a}
 .gal{background:#f6f4f1;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-user-select:text;user-select:text;animation:fade .35s ease both}
-.gal header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 12px) calc(env(safe-area-inset-right,0px) + 14px) 12px calc(env(safe-area-inset-left,0px) + 14px);background:linear-gradient(#f6f4f1 70%,rgba(246,244,241,0))}
+.gal header{position:sticky;top:0;z-index:1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 12px) calc(env(safe-area-inset-right,0px) + 14px) 12px calc(env(safe-area-inset-left,0px) + 14px);background:linear-gradient(#f6f4f1 70%,rgba(246,244,241,0))}
 .gal h1{margin:0;font:italic 26px/1 "Cormorant Garamond",Georgia,serif;color:#2f2b28;font-weight:500}
-.filt{position:relative}
+.gal header>.x{justify-self:start}
+.filt{position:relative;justify-self:end}
 .filt>button{display:flex;align-items:center;gap:6px;border:0;background:#ebe7e2;border-radius:999px;padding:8px 13px 8px 10px;font:500 13px/1 system-ui,-apple-system,sans-serif;color:#2f2b28;cursor:pointer}
 .filt svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .menu{position:absolute;right:0;top:calc(100% + 6px);min-width:160px;background:#fbfaf8;border-radius:14px;box-shadow:0 12px 36px rgba(40,30,20,.16),0 1px 3px rgba(40,30,20,.08);padding:6px;display:none}
@@ -56,22 +64,21 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .menu button[aria-checked="true"] svg{opacity:1}
 .x{width:38px;height:38px;border:0;border-radius:50%;background:transparent;color:#7d746b;cursor:pointer;display:grid;place-items:center}
 .x svg,.heart svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.grid{columns:2 150px;column-gap:14px;padding:4px calc(env(safe-area-inset-right,0px) + 14px) calc(env(safe-area-inset-bottom,0px) + 40px) calc(env(safe-area-inset-left,0px) + 14px);max-width:1200px;margin:0 auto}
-@media(min-width:760px){.grid{columns:3 220px}}
-@media(min-width:1100px){.grid{columns:4 240px}}
-.post{break-inside:avoid;margin:0 0 16px;background:#fbfaf8;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(40,30,20,.06),0 8px 24px rgba(40,30,20,.06);animation:lift2 .5s ease both}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,260px));justify-content:center;align-items:start;gap:16px 14px;padding:4px calc(env(safe-area-inset-right,0px) + 14px) calc(env(safe-area-inset-bottom,0px) + 40px) calc(env(safe-area-inset-left,0px) + 14px);max-width:1200px;margin:0 auto}
+@media(min-width:760px){.grid{grid-template-columns:repeat(auto-fit,minmax(220px,280px))}}
+.post{margin:0;background:#fbfaf8;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(40,30,20,.06),0 8px 24px rgba(40,30,20,.06);animation:lift2 .5s ease both}
 @keyframes lift2{from{opacity:0;transform:translateY(8px)}}
 .post.mine{box-shadow:0 0 0 2px #c9a456,0 8px 24px rgba(40,30,20,.1)}
 .post img{display:block;width:100%;height:auto;background:#e9e5df}
 .post .meta{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 12px}
 .post .name{flex:1;min-width:0;font:italic 18px/1.25 "Cormorant Garamond",Georgia,serif;color:#2f2b28;overflow-wrap:anywhere}
 .heart{display:flex;align-items:center;gap:4px;border:0;background:transparent;color:#a39a91;cursor:pointer;padding:6px;border-radius:999px;font:500 13px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
-.heart[aria-pressed="true"]{color:#c0453a}
+.heart[aria-pressed="true"]{color:#c9a456}
 .heart[aria-pressed="true"] svg{fill:currentColor}
 .heart.pop svg{animation:pop .4s ease}
 @keyframes pop{40%{transform:scale(1.3)}}
 .del{border:0;background:transparent;color:#b0574b;cursor:pointer;font:12px system-ui,sans-serif;padding:6px}
-.empty{text-align:center;color:#a39a91;font:italic 20px/1.4 "Cormorant Garamond",Georgia,serif;padding:18vh 20px;column-span:all}
+.empty{grid-column:1/-1;text-align:center;color:#a39a91;font:italic 20px/1.4 "Cormorant Garamond",Georgia,serif;padding:18vh 20px;column-span:all}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,500&display=swap">
 </head>
@@ -80,20 +87,25 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
   <button id="sound" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   <button id="window" class="hide" aria-label="Make a window from the pieces" title="Make a window"><svg viewBox="0 0 24 24"><path d="M6.5 20.5V10a5.5 5.5 0 0 1 11 0v10.5z"/><path d="M12 4.6v15.9M6.5 13.5h11"/></svg></button>
   <button id="share" class="hide" aria-label="Share this window" title="Share this window"><svg viewBox="0 0 24 24"><path d="M12 15V4.5M8 8.5l4-4 4 4"/><path d="M5.5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></svg></button>
-  <button id="gallery" class="hide" aria-label="Gallery" title="Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg></button>
   <button id="reset" aria-label="Set a new table" title="Set a new table"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
 </div>
+<div class="tools dock">
+  <button id="photo" class="hide" aria-label="Save a picture of the window" title="Save a picture"><svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/></svg></button>
+  <button id="gallery" class="hide" aria-label="Gallery" title="Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg></button>
+</div>
+<div class="flash" id="flash"></div>
 <div class="veil" id="veil"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Share your window"><div class="card">
   <img id="shotImg" alt="Your window">
-  <input id="shotName" maxlength="40" placeholder="Name your window" autocomplete="off" enterkeyhint="send" aria-label="Name your window">
+  <input id="shotName" maxlength="40" placeholder="Name your window" autocomplete="off" enterkeyhint="send" aria-label="Name your window" aria-describedby="shotCount">
+  <div class="count" id="shotCount" aria-live="polite">0 / 40</div>
   <div class="row"><button class="pill" id="shotCancel">Not now</button><button class="pill go" id="shotPost" disabled>Share</button></div>
   <div class="msg" id="shotMsg" role="status"></div>
 </div></div>
 <div class="gal" id="gal" role="dialog" aria-modal="true" aria-label="Gallery">
   <header><button class="x" id="galClose" aria-label="Back to the table"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Gallery</h1>
     <div class="filt"><button id="filtBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Filter"><svg viewBox="0 0 24 24"><path d="M4 6.5h16M7 12h10M10 17.5h4"/></svg><span id="filtNow">Newest</span></button>
-      <div class="menu" id="filtMenu" role="menu" aria-label="Filter"><button role="menuitemradio" id="sortNew" aria-checked="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Newest</button><button role="menuitemradio" id="sortTop" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Most liked</button></div></div></header>
+      <div class="menu" id="filtMenu" role="menu" aria-label="Filter"><button role="menuitemradio" id="sortNew" aria-checked="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Newest</button><button role="menuitemradio" id="sortTop" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Most starred</button></div></div></header>
   <div class="grid" id="galGrid"></div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
@@ -204,6 +216,7 @@ function glass(tint, base, edge = .92, maps = null, opt = {}) {
   // silvered glass reflects in its own colour; a rainbow skin for the iridescent ones
   if (opt.metal) { m.metalness = opt.metal; m.color.set(tint); m.roughness = opt.rough ?? .05; }
   else if (opt.rough) m.roughness = opt.rough;   // satin: frosted, so the light spreads softly
+  if (opt.normal) { m.normalMap = opt.normal; m.normalScale.set(opt.bump || 1, opt.bump || 1); }
   if (opt.iri != null) m.iridescence = opt.iri;
   m.userData = { fade: { value: 1 }, tint, glassTint: tint, base };
   // premultiplied: the tinted body lets the room through, the reflections are added on top at full strength
@@ -543,7 +556,19 @@ function makeKinds() {
     mat: () => glass('#b5161b', .88, .98, glassMaps(512, 256, mottle(500, '#2a0405')), { metal: .78, rough: .05 }) });
   // clear glass rolled in crushed glass: an ice ball
   K.iceBall = ornament({ prof: ballProf(.039, .0052).slice(0, -2).concat([[.0046, .0805], [.0038, .0845]]), tint: '#e6ece8', pal: ['#f3f6f4', '#b9c6bf', '#ffffff', '#d9e2dd'], pitch: 1.16, cap: 'loop',
-    mat: () => glass('#dfe7e3', .3, .95, glassMaps(512, 512, (c, d, w, h) => { bubbles(5200)(c, d, w, h); })) });
+    mat: () => {
+      // rolled in crushed glass: thousands of tiny clear beads, each with a dark rim and a bright core, and a bump map so each one catches the light
+      const N = 1024, beads = []; for (let i = 0; i < 26000; i++) beads.push([rand(N), rand(N * .02, N), rand(1.3, 3.4) * (Math.random() < .08 ? 1.6 : 1)]);
+      const hc = mk(N, N), hg = hc.getContext('2d'); hg.fillStyle = '#000'; hg.fillRect(0, 0, N, N);
+      for (const [x, y, r] of beads) for (const ox of [-N, 0, N]) { const gr = hg.createRadialGradient(x + ox, y, 0, x + ox, y, r); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.6, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); hg.fillStyle = gr; hg.fillRect(x + ox - r, y - r, r * 2, r * 2); }
+      const H = hg.getImageData(0, 0, N, N).data, nc = mk(N, N), ng = nc.getContext('2d'), nd = ng.createImageData(N, N);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const at = (xx, yy) => H[(((yy + N) % N) * N + ((xx + N) % N)) * 4] / 255, dx = (at(x + 1, y) - at(x - 1, y)) * 2.2, dy = (at(x, y + 1) - at(x, y - 1)) * 2.2, l = Math.hypot(dx, dy, 1), k = (y * N + x) * 4;
+        nd.data[k] = (-dx / l * .5 + .5) * 255; nd.data[k + 1] = (dy / l * .5 + .5) * 255; nd.data[k + 2] = (1 / l * .5 + .5) * 255; nd.data[k + 3] = 255; }
+      ng.putImageData(nd, 0, 0); const nt = canvasTex(nc, false); nt.wrapS = THREE.RepeatWrapping;
+      return glass('#e3ebe7', .36, .96, glassMaps(N, N, (c, d, w, h) => {
+        for (const [x, y, r] of beads) { c.fillStyle = 'rgba(126,140,134,.55)'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x - r * .25, y - r * .25, r * .55, 0, TAU); c.fill();
+          d.fillStyle = 'rgba(175,175,175,.8)'; d.beginPath(); d.arc(x, y, r, 0, TAU); d.fill(); }
+      }), { normal: nt, bump: .9, rough: .08 }); } });
   // clear glass, cut and gilded: fern fronds, and a fine chevron weave
   const fronds = (c, d, w, h) => {
     const leaf = (x, y, a, L, s) => { for (const g of [c, d]) { g.save(); g.translate(x, y); g.rotate(a); g.lineWidth = s; g.beginPath(); g.moveTo(0, 0); g.lineTo(L, 0);
@@ -1098,6 +1123,25 @@ function triArea(part, tris) { let a = 0; for (let i = 0; i < tris.length; i += 
 function centroidOf(part, tris) { let x = 0, y = 0, z = 0, n = 0; for (let i = 0; i < tris.length; i += 2) { const p = mid(part, tris[i], tris[i + 1]).p; x += p[0]; y += p[1]; z += p[2]; n++; } return [x / n, y / n, z / n]; }
 // the first blow breaks an object into a handful of large pieces; every blow after makes them smaller
 const FIRST_BLOW = { glass: [14, .05, .5], flat: [11, .065, .55], orn: [6, .07, .62] };   // the first blow cracks an ornament into a few big curved pieces
+// how far round the ornament a piece reaches, in 24ths of a turn
+// (a disc round the tip, or a dome round the neck, reaches all the way round too, but that is how a bauble breaks: only a band that misses both ends counts)
+function wrapBins(part, tris) { const b = new Set(); let v0 = 1, v1 = 0; for (let i = 0; i < tris.length; i += 2) { b.add(Math.min(23, tris[i] * 24 | 0)); v0 = Math.min(v0, tris[i + 1]); v1 = Math.max(v1, tris[i + 1]); } return v0 < .015 || v1 > .985 ? 0 : b.size; }
+// a piece that wraps most of the way round is cut into curved shards across its length
+function noRings(part, pieces, I, glassy, depth = 0) {
+  if (part.type !== 'lathe' || depth > 3) return pieces;
+  const out = [];
+  for (const tris of pieces) {
+    if (wrapBins(part, tris) < 13) { out.push(tris); continue; }
+    const vs = []; for (let i = 0; i < tris.length; i += 2) vs.push([tris[i], tris[i + 1]]);
+    const vMid = vs.map(q => q[1]).sort((a, b) => a - b)[vs.length >> 1], n = 4 + (Math.random() * 2 | 0), u0 = Math.random(), seeds = [];
+    for (let k = 0; k < n; k++) { const ut = (u0 + (k + rand(-.15, .15)) / n) % 1; let best = vs[0], bd = 9;
+      for (const q of vs) { const du = Math.min(Math.abs(q[0] - ut), 1 - Math.abs(q[0] - ut)), d = du * 3 + Math.abs(q[1] - vMid); if (d < bd) { bd = d; best = q; } }
+      seeds.push(mid(part, best[0], best[1]).p.slice()); }
+    // plain cells here (no stretching along the crack), and check again: a slim icicle can need a second cut
+    for (const t of noRings(part, fracture(part, tris, seeds, I, false), I, glassy, depth + 1)) out.push(t);
+  }
+  return out;
+}
 function smash(o, hitWorld, power = 0) {
   o.broken = true; root.remove(o.group);
   const inv = new THREE.Matrix4().copy(o.group.matrixWorld).invert();
@@ -1109,8 +1153,8 @@ function smash(o, hitWorld, power = 0) {
   const seeds = seedsAround(cands, I, Math.round(ns * (1 + 1.5 * power)), d0 * (1 - .35 * power), sp0 * (1 - .3 * power));
   const quat = o.group.quaternion.clone(), P0 = o.group.position.clone();
   o.parts.forEach((part, pi) => {
-    // the gold cap and its ring come away whole
-    const pieces = part.whole ? [part.full] : fracture(part, part.full, seeds, I, glassy);
+    // the gold cap and its ring come away whole; glass never comes away as a band right round the ornament
+    const pieces = part.whole ? [part.full] : noRings(part, fracture(part, part.full, seeds, I, glassy), I, glassy);
     for (const tris of pieces) {
       const a = triArea(part, tris);
       const c = centroidOf(part, tris), cw = new THREE.Vector3(...c).applyQuaternion(quat).add(P0);
@@ -1319,6 +1363,7 @@ function frame(now) {
   hammerUpdate(rdt);
   renderer.render(scene, camera);
   if (SHOT.want) takeShot();
+  if (PHOTO.want) takePhoto();
   requestAnimationFrame(frame);
 }
 
@@ -1328,9 +1373,9 @@ const WIN = { mode: null, t: 0, spin: 0, spinV: 0, fade: 1, fadeT: 1, P: null };
 const camGoal = new THREE.Vector3(); let camFollow = false;
 const WHITE = new THREE.Color(0xe9e8e5), DUSK = new THREE.Color(0xc4bfb7);
 const winBtn = document.getElementById('window'); let winBtnShown = false;
-const shareBtn = document.getElementById('share'), galBtn = document.getElementById('gallery'); let shareShown = false;
+const shareBtn = document.getElementById('share'), galBtn = document.getElementById('gallery'), photoBtn = document.getElementById('photo'); let shareShown = false;
 function updateWinBtn() { const show = !WIN.mode && !reform && shards.length > 0; if (show !== winBtnShown) { winBtnShown = show; winBtn.classList.toggle('hide', !show); }
-  const sh = WIN.mode === 'show' && WIN.t > 1.2; if (sh !== shareShown) { shareShown = sh; shareBtn.classList.toggle('hide', !sh); galBtn.classList.toggle('hide', !sh); } }
+  const sh = WIN.mode === 'show' && WIN.t > 1.2; if (sh !== shareShown) { shareShown = sh; shareBtn.classList.toggle('hide', !sh); galBtn.classList.toggle('hide', !sh); photoBtn.classList.toggle('hide', !sh); } }
 function applyFade(f) {
   for (const o of objs) { if (o.broken) continue;
     for (const m of o.def.mats) { if (m.userData.fade) m.userData.fade.value = f; else if (m.userData.metal) m.opacity = f; }
@@ -1953,7 +1998,28 @@ window.__smash = { pickAt, strike, charging: () => CH.on ? +chargeLevel().toFixe
 /* ---------------------------------------------------------- the gallery */
 // a finished window can be named and shared; everyone's windows hang together, newest or most liked first
 const GALLERY = 'https://stained-glass-gallery.reneedu.workers.dev';
-const SHOT = { want: false, data: null, w: 0, h: 0 };
+// names stay kind: common obscenities and slurs, caught through spacing, symbols, repeated letters and number-for-letter swaps
+const BAD_STEM = ['fuck', 'fuk', 'fck', 'shit', 'cunt', 'bitch', 'bastard', 'nigg', 'niga', 'fagg', 'whore', 'slut', 'fvck', 'phuck', 'porn', 'pussy', 'penis', 'vagina', 'dildo', 'wank', 'jizz', 'retard', 'nazi', 'hitler', 'molest', 'pedophil', 'paedo', 'boob', 'tranny', 'motherf', 'asshole', 'arsehole', 'dickhead', 'bollock', 'blowjob', 'handjob', 'killyourself'];
+const BAD_WORD = ['ass', 'arse', 'dick', 'cock', 'piss', 'twat', 'fag', 'tit', 'tits', 'cum', 'kike', 'spic', 'chink', 'dyke', 'gook', 'coon', 'wop', 'sex', 'sexy', 'nude', 'nudes', 'anal', 'kys', 'rape', 'raped', 'rapist', 'raping'];
+function badName(s) {
+  const low = String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[0@4]/g, m => ({ '0': 'o', '@': 'a', '4': 'a' })[m]).replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[5$]/g, 's').replace(/7/g, 't').replace(/\+/g, 't');
+  const squash = t => t.replace(/(.)\1+/g, '$1');
+  const joined = squash(low.replace(/[^a-z]/g, ''));
+  if (/kkk/.test(low.replace(/[^a-z]/g, '')) || BAD_STEM.some(w => joined.includes(squash(w)))) return true;
+  const words = low.split(/[^a-z]+/).filter(Boolean).map(squash);
+  return words.some(w => BAD_WORD.some(b => w === squash(b) || w === squash(b) + 's'));
+}
+
+const SHOT = { want: false, data: null, w: 0, h: 0 }, PHOTO = { want: false };
+// a picture of the window just as it stands: the canvas alone, so no buttons are in it
+function takePhoto() {
+  PHOTO.want = false;
+  renderer.domElement.toBlob(async b => {
+    if (!b) return; const name = 'stained-glass-' + new Date().toISOString().slice(0, 10) + '.png', file = new File([b], name, { type: 'image/png' });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { await navigator.share({ files: [file] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, 'image/png');
+}
 const device = (() => { try { let d = localStorage.getItem('glass-device'); if (!d) { d = crypto.randomUUID(); localStorage.setItem('glass-device', d); } return d; } catch (e) { return SHOT.dev || (SHOT.dev = crypto.randomUUID()); } })();
 function takeShot() {
   // frame the window and the light it throws, cropped from what is on screen right now
@@ -1970,13 +2036,17 @@ function takeShot() {
   const c = mk(Math.round(w * k), Math.round(h * k)), g = c.getContext('2d'); g.drawImage(renderer.domElement, sx, sy, w, h, 0, 0, c.width, c.height);
   let q = .88, data = c.toDataURL('image/jpeg', q); while (data.length * .75 > 420 * 1024 && q > .5) { q -= .08; data = c.toDataURL('image/jpeg', q); }
   SHOT.data = data; SHOT.w = c.width; SHOT.h = c.height;
-  shotImg.src = data; sheet.classList.add('open'); shotMsg.textContent = ''; shotName.value = ''; shotPost.disabled = true; setTimeout(() => shotName.focus(), 60);
+  shotImg.src = data; sheet.classList.add('open'); shotName.value = ''; checkName(); setTimeout(() => shotName.focus(), 60);
 }
 const $ = id => document.getElementById(id), sheet = $('sheet'), shotImg = $('shotImg'), shotName = $('shotName'), shotPost = $('shotPost'), shotMsg = $('shotMsg'), gal = $('gal'), galGrid = $('galGrid');
+document.getElementById('photo').addEventListener('click', () => { audioInit(); if (WIN.mode !== 'show') return; PHOTO.want = true; const f = document.getElementById('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); play('glass_land', { gain: .05, rate: 2.2, verb: .8 }); });
 shareBtn.addEventListener('click', () => { audioInit(); if (WIN.mode === 'show') { WIN.spinV = 0; SHOT.want = true; } });
 $('shotCancel').addEventListener('click', () => sheet.classList.remove('open'));
 sheet.addEventListener('pointerdown', e => { if (e.target === sheet) sheet.classList.remove('open'); });
-shotName.addEventListener('input', () => { shotPost.disabled = !shotName.value.trim(); });
+const shotCount = $('shotCount');
+function checkName() { const v = shotName.value, n = [...v].length, bad = badName(v); shotCount.textContent = n + ' / 40'; shotCount.classList.toggle('full', n >= 40);
+  shotMsg.textContent = bad ? 'Please choose a kinder name.' : ''; shotPost.disabled = !v.trim() || bad; }
+shotName.addEventListener('input', checkName);
 shotName.addEventListener('keydown', e => { if (e.key === 'Enter' && !shotPost.disabled) shotPost.click(); if (e.key === 'Escape') sheet.classList.remove('open'); });
 shotPost.addEventListener('click', async () => {
   shotPost.disabled = true; shotMsg.textContent = '';
@@ -1987,13 +2057,13 @@ shotPost.addEventListener('click', async () => {
   } catch (e) { shotMsg.textContent = e.message && e.message.length < 80 && !/fetch|network/i.test(e.message) ? e.message : 'Could not reach the gallery. Try again in a moment.'; shotPost.disabled = false; }
 });
 const GAL = { sort: 'new', next: 0, loading: false, mine: null, admin: (() => { try { return new URLSearchParams(location.search).get('admin') || ''; } catch (e) { return ''; } })() };
-const heartSvg = '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>';
+const starSvg = '<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/></svg>';
 function postEl(p) {
   const el = document.createElement('figure'); el.className = 'post' + (p.id === GAL.mine ? ' mine' : '');
   const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = p.name; img.width = p.w; img.height = p.h; img.src = GALLERY + '/img/' + p.id;
   const meta = document.createElement('figcaption'); meta.className = 'meta';
   const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = p.name;
-  const hb = document.createElement('button'); hb.className = 'heart'; hb.setAttribute('aria-pressed', !!p.liked); hb.setAttribute('aria-label', 'Like ' + p.name); hb.innerHTML = heartSvg + '<span></span>'; hb.lastChild.textContent = p.likes;
+  const hb = document.createElement('button'); hb.className = 'heart'; hb.setAttribute('aria-pressed', !!p.liked); hb.setAttribute('aria-label', 'Star ' + p.name); hb.innerHTML = starSvg + '<span></span>'; hb.lastChild.textContent = p.likes;
   hb.addEventListener('click', async () => {
     const want = hb.getAttribute('aria-pressed') !== 'true', n = +hb.lastChild.textContent;
     hb.setAttribute('aria-pressed', want); hb.lastChild.textContent = Math.max(0, n + (want ? 1 : -1)); if (want) { hb.classList.remove('pop'); void hb.offsetWidth; hb.classList.add('pop'); }
@@ -2009,12 +2079,12 @@ function postEl(p) {
 async function loadMore() {
   if (GAL.loading || GAL.next == null) return; GAL.loading = true;
   try { const r = await fetch(`${GALLERY}/posts?sort=${GAL.sort}&offset=${GAL.next}&device=${device}`), d = await r.json(), sort = GAL.sort;
-    if (sort !== GAL.sort) return; for (const p of d.posts) galGrid.append(postEl(p)); GAL.next = d.next;
+    if (sort !== GAL.sort) return; for (const p of d.posts) galGrid.append(postEl(p)); GAL.next = d.next; galGrid.style.minHeight = '';
     if (!galGrid.children.length) galGrid.innerHTML = '<p class="empty">No windows yet. Make the first.</p>';
   } catch (e) { if (!galGrid.children.length) galGrid.innerHTML = '<p class="empty">The gallery is out of reach just now.</p>'; GAL.next = null; }
   finally { GAL.loading = false; if (GAL.next != null && gal.scrollHeight - gal.scrollTop - gal.clientHeight < 900) loadMore(); }
 }
-function setSort(s) { GAL.sort = s; GAL.next = 0; galGrid.innerHTML = ''; $('sortNew').setAttribute('aria-checked', s === 'new'); $('sortTop').setAttribute('aria-checked', s === 'top'); $('filtNow').textContent = s === 'top' ? 'Most liked' : 'Newest'; gal.scrollTop = 0; loadMore(); }
+function setSort(s) { GAL.sort = s; GAL.next = 0; galGrid.style.minHeight = galGrid.offsetHeight + 'px'; galGrid.innerHTML = ''; $('sortNew').setAttribute('aria-checked', s === 'new'); $('sortTop').setAttribute('aria-checked', s === 'top'); $('filtNow').textContent = s === 'top' ? 'Most starred' : 'Newest'; gal.scrollTop = 0; loadMore(); }
 const filtMenu = $('filtMenu'), filtBtn = $('filtBtn');
 const menuOpen = o => { filtMenu.classList.toggle('open', o); filtBtn.setAttribute('aria-expanded', o); if (o) setTimeout(() => filtMenu.querySelector('[aria-checked="true"]').focus(), 20); };
 filtBtn.addEventListener('click', e => { e.stopPropagation(); menuOpen(!filtMenu.classList.contains('open')); });

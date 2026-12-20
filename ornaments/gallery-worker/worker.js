@@ -16,6 +16,17 @@ export default {
 
 async function hash(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join(''); }
 const cleanName = s => String(s || '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+// names stay kind (the same check the page makes): common obscenities and slurs, caught through spacing, symbols, repeated letters and number-for-letter swaps
+const BAD_STEM = ['fuck', 'fuk', 'fck', 'shit', 'cunt', 'bitch', 'bastard', 'nigg', 'niga', 'fagg', 'whore', 'slut', 'fvck', 'phuck', 'porn', 'pussy', 'penis', 'vagina', 'dildo', 'wank', 'jizz', 'retard', 'nazi', 'hitler', 'molest', 'pedophil', 'paedo', 'boob', 'tranny', 'motherf', 'asshole', 'arsehole', 'dickhead', 'bollock', 'blowjob', 'handjob', 'killyourself'];
+const BAD_WORD = ['ass', 'arse', 'dick', 'cock', 'piss', 'twat', 'fag', 'tit', 'tits', 'cum', 'kike', 'spic', 'chink', 'dyke', 'gook', 'coon', 'wop', 'sex', 'sexy', 'nude', 'nudes', 'anal', 'kys', 'rape', 'raped', 'rapist', 'raping'];
+function badName(s) {
+  const low = String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[0@4]/g, m => ({ '0': 'o', '@': 'a', '4': 'a' })[m]).replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[5$]/g, 's').replace(/7/g, 't').replace(/\+/g, 't');
+  const squash = t => t.replace(/(.)\1+/g, '$1');
+  const joined = squash(low.replace(/[^a-z]/g, ''));
+  if (/kkk/.test(low.replace(/[^a-z]/g, '')) || BAD_STEM.some(w => joined.includes(squash(w)))) return true;
+  const words = low.split(/[^a-z]+/).filter(Boolean).map(squash);
+  return words.some(w => BAD_WORD.some(b => w === squash(b) || w === squash(b) + 's'));
+}
 const okDevice = d => typeof d === 'string' && /^[a-z0-9-]{16,64}$/i.test(d);
 
 export class Gallery extends DurableObject {
@@ -51,6 +62,7 @@ export class Gallery extends DurableObject {
       if (method === 'POST' && p === '/posts') {
         const who = await hash(ip + '|post'); if (this.limited(who, 'post', 6, 3600e3)) return json({ error: 'Please wait a little before sharing another.' }, 429);
         const d = JSON.parse(body || '{}'), name = cleanName(d.name); if (!name) return json({ error: 'Give it a name.' }, 400);
+        if (badName(name)) return json({ error: 'Please choose a kinder name.' }, 400);
         const mt = /^data:(image\/(?:jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(d.image || ''); if (!mt) return json({ error: 'bad image' }, 400);
         const bin = Uint8Array.from(atob(mt[2]), c => c.charCodeAt(0)); if (bin.length > MAX_IMG || bin.length < 2000) return json({ error: 'bad image' }, 400);
         const jpg = bin[0] === 0xff && bin[1] === 0xd8, webp = String.fromCharCode(...bin.slice(8, 12)) === 'WEBP'; if (!(mt[1] === 'image/jpeg' ? jpg : webp)) return json({ error: 'bad image' }, 400);
