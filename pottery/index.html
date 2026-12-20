@@ -6,12 +6,9 @@
 <title>Clay</title>
 <meta name="claude:search" content="A pottery game in a warm, homey studio. You throw a pot from a lump of clay on a real-looking wheel, let it dry hard on the wheel, glaze it by dipping, brushing and blowing glaze bubbles, type a word to paint a soft hand-painted design on it, then flames engulf the pot right on the wheel and it comes out finished.">
 <meta name="description" content="Throw a pot on the wheel, let it dry, glaze it and paint a design on it, then fire it where it sits.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;1,9..144,400&display=swap" rel="stylesheet">
 <style>
 :root{--paper:#f3ebdf;--ink:#2a211b;--soft:rgba(243,235,223,.66);--dim:rgba(243,235,223,.4);--clay:#c9a27a;color-scheme:dark}
-html,body{margin:0;height:100%;background:#2a221c;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;font-family:Fraunces,'Iowan Old Style','Palatino Linotype',Georgia,serif;color:var(--paper)}
+html,body{margin:0;height:100%;background:#2a221c;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--paper)}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
 button,input{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-offset:3px}
@@ -74,16 +71,18 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 #revealUI .round{width:50px;height:50px}
 #board.on{background:var(--paper);color:var(--ink)}
 #revealUI .round svg{width:22px;height:22px}
-#revealUI .round.lbl{width:auto;display:flex;align-items:center;gap:8px;padding:0 20px 0 16px;border-radius:26px;font:inherit;font-size:15px;color:var(--paper);white-space:nowrap}
+#revealUI .round.lbl{width:auto;display:flex;align-items:center;gap:8px;padding:0 20px 0 16px;border-radius:26px;font:500 14.5px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;letter-spacing:.01em;color:var(--paper);white-space:nowrap}
 
 #veil{position:fixed;inset:0;z-index:6;background:#1c1612;pointer-events:none;opacity:1;transition:opacity 1.6s ease}
 #flash{position:fixed;inset:0;z-index:6;background:#ffe9cc;pointer-events:none;opacity:0}
 
 /* the shelf */
 #board{display:none}body.can-shelve #board{display:flex}
-#board.busy svg{animation:shp 1s ease-in-out infinite}@keyframes shp{50%{transform:scale(.82);opacity:.6}}
-#shelf{position:fixed;inset:0;z-index:8;color:#3b2f26;background:linear-gradient(180deg,rgba(246,240,231,.55),rgba(226,214,198,.7) 70%,rgba(196,180,160,.82));backdrop-filter:blur(26px) saturate(1.1);-webkit-backdrop-filter:blur(26px) saturate(1.1);transition:opacity .45s;display:flex;flex-direction:column}
-#shelf::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(70% 55% at 78% 8%,rgba(255,248,232,.65),transparent 70%),radial-gradient(60% 50% at 10% 100%,rgba(120,92,66,.18),transparent 70%)}
+#board.busy svg{animation:shp 1s ease-in-out infinite}
+#revealUI #board.on{background:var(--paper);color:var(--ink)}
+#revealUI #board.busy{opacity:.85;cursor:default}@keyframes shp{50%{transform:scale(.82);opacity:.6}}
+#shelf{position:fixed;inset:0;z-index:8;color:#3b2f26;background:linear-gradient(180deg,#efe7dc 0%,#e6dccd 45%,#d8cab6 100%);transition:opacity .45s;display:flex;flex-direction:column}
+#shelf::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(55% 45% at 82% 6%,rgba(255,250,238,.9),transparent 70%),radial-gradient(40% 60% at 6% 30%,rgba(255,246,228,.45),transparent 70%),radial-gradient(80% 40% at 50% 110%,rgba(110,84,60,.22),transparent 70%)}
 #shelf.hide{opacity:0;pointer-events:none}
 .sh-top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 14px) clamp(14px,5vw,60px) 6px;gap:10px}
 .sh-left{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -100,25 +99,28 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 .lk svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #shRows{position:relative;z-index:1;flex:1;overflow-y:auto;overscroll-behavior:contain;padding:10px clamp(10px,5vw,60px) calc(env(safe-area-inset-bottom,0px) + 40px);-webkit-overflow-scrolling:touch;scrollbar-width:none}
 #shRows::-webkit-scrollbar{display:none}
-.sh-row{max-width:1100px;margin:0 auto 10px;padding-bottom:34px;content-visibility:auto;contain-intrinsic-size:auto 230px}
-.sh-items{display:flex;justify-content:center;gap:clamp(14px,4vw,48px);align-items:flex-end;min-height:190px;padding:0 4%}
-.plank{height:16px;border-radius:2px;background:linear-gradient(180deg,#b78a5e 0,#a37a52 30%,#8a6443 70%,#6d4e34 100%);box-shadow:0 14px 22px -10px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,235,205,.35);position:relative}
-.plank::after{content:"";position:absolute;inset:0;border-radius:2px;opacity:.35;background:repeating-linear-gradient(90deg,transparent 0 37px,rgba(60,35,20,.25) 38px,transparent 41px 90px)}
+.sh-row{max-width:1100px;margin:0 auto 14px;padding-bottom:50px;content-visibility:auto;contain-intrinsic-size:auto 230px}
+.sh-items{position:relative;z-index:1;display:flex;justify-content:center;gap:clamp(14px,4vw,48px);align-items:flex-end;min-height:190px;padding:0 4%}
+.plank{height:30px;position:relative;border-radius:3px 3px 2px 2px;background:linear-gradient(180deg,#a98461 0%,#c19a73 55%,#caa47c 72%,#8d6646 74%,#7a573b 100%);box-shadow:0 22px 26px -14px rgba(70,45,25,.45),0 2px 0 rgba(255,240,220,.25) inset}
+.plank::after{content:"";position:absolute;left:0;right:0;top:0;height:72%;border-radius:3px 3px 0 0;opacity:.28;background:repeating-linear-gradient(90deg,transparent 0 47px,rgba(90,55,30,.35) 48px,transparent 51px 113px)}
 .pc{position:relative;display:flex;flex-direction:column;align-items:center;flex:0 1 auto;min-width:0}
-.pc-pot{border:0;background:none;padding:0;cursor:pointer;display:block;margin-bottom:-1px;position:relative;transition:transform .35s cubic-bezier(.2,1.4,.4,1)}
+.pc-pot{border:0;background:none;padding:0;cursor:pointer;display:block;margin-bottom:-14px;position:relative;z-index:1;transition:transform .35s cubic-bezier(.2,1.4,.4,1)}
 .pc-pot:hover{transform:translateY(-4px)}
 .pc img{display:block;width:auto;max-width:100%;object-fit:contain;object-position:50% 100%;position:relative}
-.pc-pot::before{content:"";position:absolute;left:8%;right:8%;bottom:-4px;height:10px;border-radius:50%;background:radial-gradient(closest-side,rgba(20,12,6,.55),transparent)}
+.pc-pot::before{content:"";position:absolute;left:4%;right:4%;bottom:-3px;height:12px;border-radius:50%;background:radial-gradient(closest-side,rgba(50,30,15,.45),transparent)}
 .pc.gone{display:none}
 .pc.new .pc-pot{animation:shnew 1.2s cubic-bezier(.2,1.4,.4,1) 2}@keyframes shnew{40%{transform:translateY(-12px)}}
-.lk{position:absolute;bottom:-34px;border:0;background:none;color:rgba(70,52,40,.55);display:flex;align-items:center;gap:4px;font:inherit;font-size:13px;cursor:pointer;padding:4px 6px;transition:color .3s}
+.lk{position:absolute;bottom:-58px;border:0;background:none;color:rgba(70,52,40,.55);display:flex;align-items:center;gap:4px;font:inherit;font-size:13px;cursor:pointer;padding:4px 6px;transition:color .3s}
 .lk.on{color:#f0a3b5}.lk.on svg{fill:currentColor}
 .lk span:empty{display:none}
-#shView{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(238,228,214,.62);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:opacity .35s}
+#shView{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 34px);background:transparent;touch-action:none;cursor:grab;transition:opacity .3s}
 #shView.hide{opacity:0;pointer-events:none}
-#shView canvas{position:static;inset:auto;display:block;touch-action:none;cursor:grab;filter:drop-shadow(0 22px 24px rgba(0,0,0,.45))}
-#shView canvas:active{cursor:grabbing}
-#shView.loading canvas{opacity:.85}
+#shView:active{cursor:grabbing}
+body.viewing #c{z-index:9}
+body.viewing #shelf{visibility:hidden}
+#shStill{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);max-width:46vw;max-height:52vh;pointer-events:none;opacity:.9}
+#shView:not(.loading) #shStill{display:none}
+#shViewClose{position:absolute;top:calc(env(safe-area-inset-top,0px) + 14px);right:clamp(14px,5vw,60px);color:var(--paper)}
 .lk.big{position:static;font-size:15px;color:rgba(70,52,40,.7)}.lk.big svg{width:24px;height:24px}.lk.big.on{color:#f0a3b5}
 </style>
 </head>
@@ -159,8 +161,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
     <button id="shClose" class="round" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
   </div>
   <div id="shRows"></div>
-  <div id="shView" class="hide"><canvas></canvas><button id="shLike" class="lk big" aria-label="Like"><svg viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.5c0 5.1-7 9.4-7 9.4z"/></svg><span></span></button></div>
+
 </div>
+<div id="shView" class="hide"><img id="shStill" alt=""><button id="shViewClose" class="round" aria-label="Back to the shelf" title="Back"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button><button id="shLike" class="lk big" aria-label="Like"><svg viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.5c0 5.1-7 9.4-7 9.4z"/></svg><span></span></button></div>
 <div id="ghost"></div>
 <div id="flash"></div>
 <div id="veil"></div>

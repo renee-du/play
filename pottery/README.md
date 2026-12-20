@@ -13,11 +13,11 @@ Open `index.html` from any static server. The game is plain ES modules plus thre
 
 ## The shelf
 
-When the page runs as a Claude artifact with the `db`, `user` and `assets` capabilities, a finished pot can be put on a shared shelf (the shelf button at the end). The pot is captured as a 36-view turntable, matted onto transparency and packed into one image, plus a still for the shelf. The shelf shows the stills on oak planks, with a count at the top, likes, and sorting by recent or most liked. Opening a piece lets you turn it by dragging. The shelf uses no WebGL, and the 3D scene pauses while it is open. Data: `shelf/<user>` holds that person's pieces and `likes/<user>` the pieces they like. Everyone signed in can read both, and each person writes only their own. Outside an artifact (for example on GitHub Pages) the shelf buttons stay hidden.
+When the page runs as a Claude artifact with the `db`, `user` and `assets` capabilities, a finished pot can be put on a shared shelf (the shelf button at the end). Saving stores a still of the pot (rendered off screen, matted onto transparency) and the piece itself: its mesh and its three glaze maps, gzipped into a JSON asset. The shelf shows the stills on oak planks, with a count of pieces created, likes, and a Recent / Most liked filter. Opening a piece rebuilds it in 3D and draws it with the game's own renderer, material and lights, turning at the wheel's speed; drag to spin it. The main scene pauses while the shelf is open. Data: `shelf/<user>` holds that person's pieces and `likes/<user>` the pieces they like. Everyone signed in can read both, and each person writes only their own. Outside an artifact (for example on GitHub Pages) the shelf buttons stay hidden.
 
 ## Performance
 
-The renderer lowers its pixel ratio in steps of 0.25 (down to 1) when frames take longer than about 22 ms, so slower devices stay smooth. Add `?hq` to the URL to keep full resolution. Audio is suspended while the tab is hidden.
+The renderer lowers its pixel ratio in steps of 0.25 (down to 1) when frames take longer than about 22 ms, so slower devices stay smooth. Add `?hq` to the URL to keep full resolution. Audio is suspended while the tab is hidden. There is no background music.
 
 ## The design box and image models
 

@@ -222,8 +222,12 @@ const sfx = (() => {
       const g = ctx.createGain(); g.gain.value = 0;
       src.connect(body); body.connect(am); src.connect(low); low.connect(lowG); lowG.connect(am);
       sheenSrc.connect(sheen); sheen.connect(sheenG); sheenG.connect(am);
-      am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .18; g.connect(s); s.connect(wet);
-      src.start(); sheenSrc.start(); lfo.start(); loops.squelch = { g, f: body, low: lowG, lfo }; }
+      // slip on the clay: a soft resonant band that slowly wanders, so it sounds wet, not dusty
+      const sl = ctx.createBiquadFilter(); sl.type = 'bandpass'; sl.frequency.value = 600; sl.Q.value = 2.6; const slg = ctx.createGain(); slg.gain.value = .45;
+      const wob = ctx.createOscillator(); wob.frequency.value = 1.9; const wg = ctx.createGain(); wg.gain.value = 170; wob.connect(wg); wg.connect(sl.frequency);
+      src.connect(sl); sl.connect(slg); slg.connect(am);
+      am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .32; g.connect(s); s.connect(wet);
+      src.start(); sheenSrc.start(); lfo.start(); wob.start(); loops.squelch = { g, f: body, low: lowG, lfo }; }
     // a loaded brush on bisque: a soft, wet, rounded swish (brown noise in the
     // low mids), with only a whisper of bristle on top and a slow drag in the
     // level, never a bright papery crackle
@@ -256,7 +260,7 @@ const sfx = (() => {
       const g2 = ctx.createGain(); g2.gain.value = 0;
       s2.connect(bp); bp.connect(am); am.connect(g2); g2.connect(dry); const sw = ctx.createGain(); sw.gain.value = .3; g2.connect(sw); sw.connect(wet); s2.start();
       loops.roar = { g, f, g2, bp }; }
-    pad();
+    // no background music: just the room and the work
     loadSamples();
   }
   /* recorded-sounding takes rendered with earshot (sfx/); the synth versions
@@ -363,7 +367,7 @@ const sfx = (() => {
     hum(speed) { if (!ctx) return; const s = clamp(speed / 7.5, 0, 1.4); set(loops.hum.g.gain, s * .07, .2); set(loops.hum.o1.frequency, 34 + s * 20, .3); set(loops.hum.o2.frequency, 68 + s * 40, .3); set(loops.hum.f.frequency, 120 + s * 120, .3); },
     squelch(a, b = 700) {
       if (!ctx) return; a = clamp(a, 0, 1);
-      set(loops.squelch.g.gain, a * .7, .12); set(loops.squelch.f.frequency, 380 + a * 420 + (b - 700) * .25, .2); set(loops.squelch.low.gain, .4 + a * .7, .2);
+      set(loops.squelch.g.gain, a * .45, .12); set(loops.squelch.f.frequency, 380 + a * 420 + (b - 700) * .25, .2); set(loops.squelch.low.gain, .4 + a * .7, .2);
     },
     pour(a) { if (!ctx) return; set(loops.pour.g.gain, a * .16, .06); set(loops.pour.f.frequency, 800 + Math.random() * 900, .05); },
     roar(a) {
@@ -383,16 +387,16 @@ const sfx = (() => {
     zip() { burst({ freq: 900, q: 6, a: .02, d: .35, vol: .25, sweep: 4, send: .3 }); tone(1400, { type: 'sawtooth', a: .02, d: .3, vol: .02, glide: 1.6, send: .2 }); },
     shloop() {
       if (has('dip')) {
-        play('dip', { gain: .5, rate: .75 + Math.random() * .15, send: .35 });
-        play('plunge', { gain: .35, rate: .7, send: .3, when: .02 });
-        play('rise', { gain: .35, rate: .8, send: .4, when: .35 });
-        for (let i = 0; i < 4; i++) play('drop', { gain: .32 - i * .05, rate: .9 + Math.random() * .4, send: .6, when: 1 + i * (.2 + i * .1) + Math.random() * .08 });
-        tone(82, { a: .02, d: .38, vol: .1, glide: 2.4, send: .4 });
+        play('dip', { gain: .5, rate: .75 + Math.random() * .15, send: .06 });
+        play('plunge', { gain: .35, rate: .7, send: .05, when: .02 });
+        play('rise', { gain: .35, rate: .8, send: .06, when: .35 });
+        for (let i = 0; i < 4; i++) play('drop', { gain: .32 - i * .05, rate: .9 + Math.random() * .4, send: .1, when: 1 + i * (.2 + i * .1) + Math.random() * .08 });
+        tone(82, { a: .02, d: .38, vol: .1, glide: 2.4, send: .05 });
         return;
       }
       // the pot goes into the bucket: a low gloop, a glug of bubbles, then drips
-      burst({ type: 'lowpass', freq: 280, a: .06, d: .6, vol: .34, sweep: 2.6, send: .5 });
-      tone(82, { a: .02, d: .38, vol: .2, glide: 2.4, send: .4 });
+      burst({ type: 'lowpass', freq: 280, a: .06, d: .6, vol: .34, sweep: 2.6, send: .06 });
+      tone(82, { a: .02, d: .38, vol: .2, glide: 2.4, send: .05 });
       for (let i = 0; i < 8; i++) bubble(240 + Math.random() * 520, .045 + Math.random() * .03, .05 + i * .065 + Math.random() * .05);
       for (let i = 0; i < 5; i++) tone(700 + Math.random() * 500, { a: .002, d: .08, vol: .05 - i * .006, glide: 2, send: .7, when: .95 + i * (.16 + i * .09) + Math.random() * .08 });
     },
@@ -2024,7 +2028,7 @@ const ENTER = {
     S.ready = true; S.t = 0;
   },
   done() {
-    $('#board').classList.remove('on', 'busy'); SHF.shelvedPot = false;
+    $('#board').classList.remove('on', 'busy'); { const l = $('#board span'); if (l) l.textContent = 'Add to Shelf'; } SHF.shelvedPot = false;
     useStudio(); wheelTarget = 0; wheelV = 0;
     potMat.emissive.setRGB(0, 0, 0); sfx.roar(0);
     bottomDisc.material.color.setRGB(...look.clay.firedC, THREE.SRGBColorSpace);
@@ -2107,6 +2111,10 @@ function shapeStep(dt) {
   if (S.mode === 'rim') {
     const Ht = clamp(S.H0 + (p.y - S.y0), .9, 4.6);
     pot.H = damp(pot.H, Ht, 5, dt);
+    // from inside, pressing back toward the middle builds the wall up on its
+    // inner side: the outside stays put and the wall grows thicker
+    S.thicken = 0;
+    if (S.inside) { const d = ax - (S.ax ?? ax); if (d < 0) { S.off += d; S.thicken = -d; } }
     const rt = clamp(ax - S.off * (S.inside ? 1 : decay), pot.T + .1, 2.4);
     S.pull = rt - pot.R[N - 1];
     const k = 1 - Math.exp(-6 * dt);
@@ -2127,13 +2135,16 @@ function shapeStep(dt) {
   for (let i = N - 2; i >= 0; i--) R[i] = clamp(R[i], R[i + 1] - maxd, R[i + 1] + maxd);
   R[0] = clamp(R[0], .55, 2.1);
   for (let i = 1; i < N; i++) R[i] = clamp(R[i], pot.T + .1, 2.4);
-  // the wall only thins when you pull outward from inside the opening, the
-  // way a thrower draws the wall out between their fingers. Pushing in from
-  // outside, lifting or lowering the rim never changes the thickness
+  // the wall's thickness only changes from inside the opening: pulling out
+  // draws it thin, pressing back in toward the middle builds it up again.
+  // Pushing in from outside, lifting or lowering the rim never change it
   let T = pot.T;
   if (S.mode === 'rim' && S.inside) {
     const out = Math.max(0, ax - (S.ax ?? ax));
-    if (out > 0 || S.pull > .01) T = TMIN + (T - TMIN) * Math.exp(-(out * 7 + Math.max(0, S.pull) * 3 * dt));
+    // gradual: a couple of seconds of steady pulling takes it to the thinnest
+    const drive = Math.min(1, out / Math.max(dt, .001) / .6 + Math.max(0, S.pull) * 2);
+    if (drive > 0) T = TMIN + (T - TMIN) * Math.exp(-2.2 * drive * dt);
+    if (S.thicken > 0) T = Math.min(T + S.thicken * .9, .5, pot.R[N - 1] - .12);
   }
   S.ax = ax;
   pot.T = Math.max(TMIN, T); pot.V0 = volume(pot.T);
@@ -2282,7 +2293,7 @@ function fireStep(dt) {
   fireLight.color.copy(blackbody(1100 + 150 * fl)); fireLight2.color.copy(blackbody(980));
   const cq = camera.quaternion;
   const toCam = new THREE.Vector3(), P0 = new THREE.Vector3(), P1 = new THREE.Vector3(), tan = new THREE.Vector3(), side = new THREE.Vector3();
-  const spinA = time * .9;                                        // the whole fire turns round the pot
+  const spinA = time * .9, mR = maxR();                           // the whole fire turns round the pot
   for (const f of flames) {
     // each tongue flares and dies on its own cycle, in waves running round the pot,
     // so there are always gaps where the pot shows through
@@ -2299,7 +2310,9 @@ function fireStep(dt) {
       const curl = smooth(pot.H * .8, pot.H + 1.6, y);              // above the rim the flames lean in over the mouth
       // a softened outline of the pot, so the path never kinks at the rim or the foot
       const yc = t => Rat(clamp(t, .02, pot.H));
-      const rad = ((yc(y - .35) + yc(y) * 2 + yc(y + .35)) * .25 + .18) * u.r * (1 - .55 * curl);
+      // hug an outer envelope (mostly the widest part), so a narrow waist never
+      // bends the tongues sideways and smears them into streaks
+      const rad = (lerp((yc(y - .35) + yc(y) * 2 + yc(y + .35)) * .25, mR, .75) + .18) * u.r * (1 - .55 * curl);
       const ang = u.a + spinA * u.sp * .5 + sv * u.tw * (.6 + .4 * life)
         + Math.sin(time * 3.1 * u.sp + sv * 5 + u.ph) * .12 * sv;       // flutter
       return out.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
@@ -2453,7 +2466,7 @@ function updateCamera(dt) {
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
-  if (SHF.open && !SHF.saving) { last = now; return; }
+  if (SHF.open && !SHF.saving) { const d = Math.min(.05, (now - last) / 1000); last = now; viewFrame(d); return; }
   const raw = (now - last) / 1000, dt = Math.min(.05, raw); last = now; qualityTick(raw);
   update(dt);
   composer.render();
@@ -2513,7 +2526,7 @@ window.__clay = {
    ========================================================================== */
 const SPIN_N = 36, SPIN_COLS = 6, SPIN_S = 448;
 const SHF = { db: null, assets: null, me: null, people: new Map(), likes: new Map(), mine: [], open: false, sort: 'recent', ready: false, saving: false, shelvedPot: false, focus: null };
-const shelfEl = $('#shelf'), shRows = $('#shRows'), shCount = $('#shCount'), shView = $('#shView'), shCv = $('#shView canvas');
+const shelfEl = $('#shelf'), shRows = $('#shRows'), shCount = $('#shCount'), shView = $('#shView');
 const ID_OK = /^[A-Za-z0-9_-]{6,80}$/;
 const blobURL = id => ID_OK.test(id || '') ? '/_blob/' + id : '';
 
@@ -2522,35 +2535,51 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(r));
 // render views of the pot alone, each twice (over black, over white), drawn
 // supersampled from the live canvas into 2D canvases, then matted to alpha
 async function shootPot(cam, n, cols, FR, angle) {
-  const cv = renderer.domElement, dpr = renderer.getPixelRatio();
-  const ss = clamp(Math.floor(Math.min(cv.width, cv.height) / FR), 1, 2), R = Math.min(FR * ss, cv.width, cv.height);
+  // rendered off screen at twice the final size with 4x multisampling, then
+  // tone-mapped like the screen and scaled down: sharp at any window size
+  const RS = FR * 2;
+  const rt = new THREE.WebGLRenderTarget(RS, RS, { type: THREE.HalfFloatType, samples: 4 });
+  const out = new THREE.WebGLRenderTarget(RS, RS);
+  const op = new OutputPass();
+  const px = new Uint8Array(RS * RS * 4), tmp = document.createElement('canvas'); tmp.width = tmp.height = RS;
+  const tctx = tmp.getContext('2d'), img = tctx.createImageData(RS, RS);
   const W = FR * cols, Hh = FR * Math.ceil(n / cols);
   const black = document.createElement('canvas'), white = document.createElement('canvas');
   black.width = white.width = W; black.height = white.height = Hh;
   const cb = black.getContext('2d', { willReadFrequently: true }), cw = white.getContext('2d', { willReadFrequently: true });
   for (const c of [cb, cw]) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; }
+  const grab = (ctx2, x, y) => {
+    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
+    op.render(renderer, out, rt);
+    renderer.readRenderTargetPixels(out, 0, 0, RS, RS, px);
+    // rows come bottom-up from the GPU
+    for (let r = 0; r < RS; r++) img.data.set(px.subarray((RS - 1 - r) * RS * 4, (RS - r) * RS * 4), r * RS * 4);
+    tctx.putImageData(img, 0, 0); ctx2.drawImage(tmp, 0, 0, RS, RS, x, y, FR, FR);
+  };
   const spin0 = spinner.rotation.y, bk = new THREE.Color(0, 0, 0), wh = new THREE.Color(1, 1, 1);
   for (let k = 0; k < n; k += 3) {
     await nextFrame();
     const hidden = [];
     scene.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.visible && o !== potMesh && o !== bottomDisc) { o.visible = false; hidden.push(o); } });
     const bg = scene.background, fog = scene.fog; scene.fog = null;
-    const ac = renderer.autoClear; renderer.autoClear = true; renderer.setRenderTarget(null);
-    renderer.setScissorTest(true); renderer.setViewport(0, 0, R / dpr, R / dpr); renderer.setScissor(0, 0, R / dpr, R / dpr);
+    const ac = renderer.autoClear; renderer.autoClear = true;
     for (let j = k; j < Math.min(n, k + 3); j++) {
       spinner.rotation.y = spin0 + angle(j); spinner.updateMatrixWorld(true);
-      const x = (j % cols) * FR, y = Math.floor(j / cols) * FR, sy = cv.height - R;
-      scene.background = bk; renderer.render(scene, cam); cb.drawImage(cv, 0, sy, R, R, x, y, FR, FR);
-      scene.background = wh; renderer.render(scene, cam); cw.drawImage(cv, 0, sy, R, R, x, y, FR, FR);
+      const x = (j % cols) * FR, y = Math.floor(j / cols) * FR;
+      scene.background = bk; grab(cb, x, y);
+      scene.background = wh; grab(cw, x, y);
     }
-    renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.autoClear = ac;
+    renderer.setRenderTarget(null); renderer.autoClear = ac;
     scene.background = bg; scene.fog = fog; spinner.rotation.y = spin0; spinner.updateMatrixWorld(true);
     for (const o of hidden) o.visible = true;
   }
+  rt.dispose(); out.dispose(); op.dispose();
   // difference matte: alpha from how much the background shows through
   const B = cb.getImageData(0, 0, W, Hh), Wd = cw.getImageData(0, 0, W, Hh), b = B.data, w = Wd.data;
+  // the white backdrop comes out a little grey after tone mapping: measure it
+  const span = Math.max(30, (w[4] - b[4]) + (w[5] - b[5]) + (w[6] - b[6]));
   for (let i = 0; i < b.length; i += 4) {
-    const a = 1 - ((w[i] - b[i]) + (w[i + 1] - b[i + 1]) + (w[i + 2] - b[i + 2])) / 765;
+    const a = Math.min(1, 1 - ((w[i] - b[i]) + (w[i + 1] - b[i + 1]) + (w[i + 2] - b[i + 2])) / span);
     if (a < .004) { b[i] = b[i + 1] = b[i + 2] = b[i + 3] = 0; continue; }
     b[i] = Math.min(255, b[i] / a); b[i + 1] = Math.min(255, b[i + 1] / a); b[i + 2] = Math.min(255, b[i + 2] / a); b[i + 3] = Math.round(a * 255);
   }
@@ -2567,39 +2596,69 @@ function potCam(el, size) {
 }
 async function capturePot() {
   const size = Math.max(pot.H, 2 * maxR() + .2) + .3;
-  // the still: at eye level, as a pot really sits on a shelf, rim just showing
-  const st = await shootPot(potCam(.09, size), 1, 1, 512, () => 0);
+  // the still: from a little above, the way you look at a pot on a shelf at chest height
+  const st = await shootPot(potCam(.2, size), 1, 1, 512, () => 0);
   let x0 = 512, x1 = 0, y0 = 512, y1 = 0; const d = st.data;
   for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) if (d[(y * 512 + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = 511; }
   const cw0 = x1 - x0 + 1, ch0 = y1 - y0 + 1;
   const thumb = document.createElement('canvas'); thumb.width = cw0; thumb.height = ch0;
   thumb.getContext('2d').drawImage(st.canvas, x0, y0, cw0, ch0, 0, 0, cw0, ch0);
-  // the turntable: from a little above, all the way round
-  const sp = await shootPot(potCam(.3, size), SPIN_N, SPIN_COLS, SPIN_S, j => j / SPIN_N * TAU);
-  const toBlob = c => new Promise(r => c.toBlob(r, 'image/webp', .9));
-  return { atlas: await toBlob(sp.canvas), thumb: await toBlob(thumb), sz: size, th: ch0 / 512, ar: cw0 / ch0, fs: SPIN_S };
+  const toBlob = c => new Promise(r => c.toBlob(r, 'image/webp', .92));
+  return { thumb: await toBlob(thumb), model: await packModel(), sz: size, th: ch0 / 512, ar: cw0 / ch0 };
+}
+/* the piece itself, so the shelf can show it in 3D with the game's own
+   material: its mesh (quantised) and its three glaze maps, gzipped into JSON */
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); return btoa(s); };
+const unb64 = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+async function packModel() {
+  const pos = potGeo.attributes.position.array, nrm = potGeo.attributes.normal.array, uv = potGeo.attributes.uv.array, n = pos.length / 3;
+  let sc = 0; for (let i = 0; i < pos.length; i++) sc = Math.max(sc, Math.abs(pos[i])); sc = sc || 1;
+  const P16 = new Int16Array(n * 3), N8 = new Int8Array(n * 3 + (n * 3) % 2), U16 = new Uint16Array(n * 2);
+  for (let i = 0; i < n * 3; i++) { P16[i] = Math.round(pos[i] / sc * 32767); N8[i] = Math.round(clamp(nrm[i], -1, 1) * 127); }
+  for (let i = 0; i < n * 2; i++) U16[i] = Math.round(clamp(uv[i], 0, 1) * 65535);
+  const parts = [P16, N8, U16, colData, surfData, coatData].map(a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+  const raw = new Uint8Array(parts.reduce((t, p) => t + p.length, 0)); let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; }
+  const gz = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  const bc = bottomDisc.material.color;
+  const json = JSON.stringify({ v: 1, n, P, K, SW, SH, sc, disc: [bottomDisc.scale.x, bc.r, bc.g, bc.b], data: b64(gz) });
+  return new Blob([json], { type: 'application/json' });
+}
+async function unpackModel(j) {
+  if (!j || j.v !== 1 || j.SW !== SW || j.SH !== SH || !(j.n > 0) || j.n > 400000) throw new Error('model');
+  const raw = new Uint8Array(await new Response(new Blob([unb64(j.data)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const n = j.n, nn = n * 3 + (n * 3) % 2, cells = SW * SH * 4; let o = 0;
+  const take = (C, len, bytes) => { const a = new C(raw.slice(o, o + len * bytes).buffer); o += len * bytes; return a; };
+  const P16 = take(Int16Array, n * 3, 2), N8 = take(Int8Array, nn, 1), U16 = take(Uint16Array, n * 2, 2);
+  const col = take(Uint8Array, cells, 1), surf = take(Uint8Array, cells, 1), coat = take(Uint8Array, cells, 1);
+  const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  for (let i = 0; i < n * 3; i++) { pos[i] = P16[i] / 32767 * j.sc; nrm[i] = N8[i] / 127; }
+  for (let i = 0; i < n * 2; i++) uv[i] = U16[i] / 65535;
+  const g = new THREE.BufferGeometry(), idx = [], Kk = j.K;
+  for (let r = 0; r < j.P - 1; r++) for (let k = 0; k < Kk; k++) { const a = r * (Kk + 1) + k, b = a + 1, c = a + Kk + 2, d = a + Kk + 1; idx.push(a, b, d, c, d, b); }
+  g.setIndex(idx); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return { g, col, surf, coat, disc: j.disc };
 }
 
 /* ---------- saving ---------- */
 async function addToShelf() {
   if (!SHF.ready || !SHF.assets || SHF.saving || SHF.shelvedPot) { if (SHF.shelvedPot) openShelf(); return; }
-  SHF.saving = true; const btn = $('#board'); btn.classList.add('on', 'busy');
+  SHF.saving = true; const btn = $('#board'), lab = btn.querySelector('span'); btn.classList.add('busy'); if (lab) lab.textContent = 'Adding…';
   try {
     const cap = await capturePot();
     const type = b => b.type === 'image/webp' ? 'image/webp' : 'image/png';
-    const [t, s] = await Promise.all([SHF.assets.upload(cap.thumb, { type: type(cap.thumb) }), SHF.assets.upload(cap.atlas, { type: type(cap.atlas) })]);
+    const [t, m] = await Promise.all([SHF.assets.upload(cap.thumb, { type: type(cap.thumb) }), SHF.assets.upload(cap.model, { type: 'application/json' })]);
     const ref = SHF.db.doc('shelf/' + SHF.me);
     const snap = await ref.get();
     const items = snap.exists ? [...((snap.data() || {}).items || [])] : [];
     const pid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    items.push({ pid, at: Date.now(), thumb: t.id, spin: s.id, n: SPIN_N, sz: +cap.sz.toFixed(2), th: +cap.th.toFixed(3), ar: +cap.ar.toFixed(3), fs: cap.fs });
+    items.push({ pid, at: Date.now(), thumb: t.id, model: m.id, sz: +cap.sz.toFixed(2), th: +cap.th.toFixed(3), ar: +cap.ar.toFixed(3) });
     await ref.set({ items });
     SHF.shelvedPot = true; SHF.focus = pid; sfx.chime?.(1); buzz(15);
-    btn.classList.remove('busy');
+    btn.classList.remove('busy'); btn.classList.add('on'); if (lab) lab.textContent = 'On the Shelf';
     openShelf();
   } catch (e) {
-    console.warn('shelf', e); btn.classList.remove('on', 'busy');
+    console.warn('shelf', e); btn.classList.remove('on', 'busy'); if (lab) lab.textContent = 'Add to Shelf';
   } finally { SHF.saving = false; }
 }
 
@@ -2682,48 +2741,89 @@ for (const b of shMenu.querySelectorAll('[data-sort]')) b.onclick = () => {
 shelfEl.addEventListener('click', e => { if (!shMenu.contains(e.target)) { shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && SHF.open) { view.pid ? closePiece() : closeShelf(); } });
 
-/* ---------- turning a piece by hand ---------- */
-const view = { pid: null, img: null, a: 0, v: 0, drag: false, x: 0, raf: 0, n: SPIN_N, idle: 0 };
-const vctx = shCv.getContext('2d');
-function openPiece(pid) {
-  const p = allPieces().find(q => q.pid === pid); if (!p || !blobURL(p.spin)) return;
-  view.pid = pid; view.n = p.n || SPIN_N; view.fs = p.fs || 256; view.a = 0; view.v = .35; view.idle = 0;
-  shView.classList.remove('hide'); shView.classList.add('loading');
-  const dpr = Math.min(2, devicePixelRatio || 1), s = Math.min(innerWidth * .86, innerHeight * .64, 480);
-  shCv.width = shCv.height = Math.round(s * dpr); shCv.style.width = shCv.style.height = s + 'px';
-  // the still shows at once; the turntable takes over when it has loaded
-  const still = new Image(); still.src = blobURL(p.thumb); still.onload = () => { if (view.pid === pid && !view.img) drawStill(still); };
-  const img = new Image(); img.decoding = 'async'; img.src = blobURL(p.spin);
-  view.img = null; img.onload = () => { if (view.pid !== pid) return; view.img = img; shView.classList.remove('loading'); };
+/* ---------- turning a piece by hand ----------
+   The piece is rebuilt in 3D and drawn by the game's own renderer, material
+   and lights, turning at the wheel's speed; drag it like the pot on the wheel */
+const SPIN_V = .9;
+const view = { pid: null, on: false, a: 0, v: SPIN_V, drag: false, x: 0, t: 0, mesh: null, disc: null, tok: 0 };
+const vScene = new THREE.Scene(), vCam = new THREE.PerspectiveCamera(30, 1, .1, 200), vGroup = new THREE.Group();
+vScene.background = new THREE.Color('#e7ded1'); vScene.add(vGroup);
+let vLit = false;
+function viewLights() {
+  if (vLit) return; vLit = true;
+  for (const l of [key, rim, rim2, hemi, bounce]) {
+    const c = l.clone(); c.castShadow = false;
+    if (l.target) { c.target = new THREE.Object3D(); l.target.getWorldPosition(c.target.position); vScene.add(c.target); }
+    l.getWorldPosition(c.position); vScene.add(c);
+  }
+}
+function viewMaterial(col, surf, coat) {
+  const m = potMat.clone();
+  m.map = mkTex(col, true); m.roughnessMap = m.bumpMap = mkTex(surf, false); m.clearcoatMap = m.clearcoatRoughnessMap = mkTex(coat, false);
+  m.emissive.setRGB(0, 0, 0);
+  m.onBeforeCompile = sh => { potMat.onBeforeCompile(sh); sh.uniforms.wetK = { value: 0 }; sh.uniforms.hardF = { value: -1 }; };
+  m.customProgramCacheKey = () => 'shelf-piece';
+  return m;
+}
+function disposeView() {
+  if (view.mesh) { const m = view.mesh.material; for (const t of [m.map, m.roughnessMap, m.clearcoatMap]) t && t.dispose(); m.dispose(); view.mesh.geometry.dispose(); vGroup.remove(view.mesh); view.mesh = null; }
+  if (view.disc) { vGroup.remove(view.disc); view.disc.material.dispose(); view.disc = null; }
+}
+async function openPiece(pid) {
+  const p = allPieces().find(q => q.pid === pid); if (!p) return;
+  const tok = ++view.tok;
+  view.pid = pid; view.a = 0; view.v = SPIN_V; view.drag = false;
+  shView.classList.remove('hide'); shView.classList.add('loading'); document.body.classList.add('viewing');
+  const still = $('#shStill'); still.src = blobURL(p.thumb); still.style.display = '';
   updateViewLike();
-  cancelAnimationFrame(view.raf); let last = performance.now();
-  const tick = now => {
-    if (!view.pid) return; view.raf = requestAnimationFrame(tick);
-    const dt = Math.min(.05, (now - last) / 1000); last = now;
-    if (!view.drag) { view.idle += dt; view.v = damp(view.v, view.idle > 1.2 ? .12 : view.v, 2, dt); view.a += view.v * dt; }
-    if (view.img) drawSpin();
-  };
-  view.raf = requestAnimationFrame(tick);
+  if (!blobURL(p.model)) return;
+  try {
+    const j = await (await fetch(blobURL(p.model))).json();
+    const md = await unpackModel(j);
+    if (tok !== view.tok) { md.g.dispose(); return; }
+    disposeView(); viewLights();
+    vScene.environment = scene.environment; vScene.environmentRotation.copy(scene.environmentRotation);
+    view.mesh = new THREE.Mesh(md.g, viewMaterial(md.col, md.surf, md.coat)); vGroup.add(view.mesh);
+    const [dr, cr, cg, cb] = md.disc || [1, .42, .29, .23];
+    view.disc = new THREE.Mesh(bottomDisc.geometry, new THREE.MeshStandardMaterial({ color: new THREE.Color(cr, cg, cb), roughness: .9 }));
+    view.disc.scale.setScalar(dr); view.disc.position.y = .001; vGroup.add(view.disc);
+    // frame it the way the finished pot is framed on the wheel
+    md.g.computeBoundingBox(); const bb = md.g.boundingBox, h = bb.max.y - bb.min.y, w = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+    const size = Math.max(h * 1.15, w * .95) + .6, cy = bb.min.y + h * .5, el = .3, dist = size * .8 / Math.tan(THREE.MathUtils.degToRad(15));
+    vCam.position.set(0, cy + Math.sin(el) * dist, Math.cos(el) * dist); vCam.lookAt(0, cy - h * .04, 0);
+    view.on = true; still.style.display = 'none'; shView.classList.remove('loading');
+  } catch (e) { console.warn('piece', e); }
 }
-function drawStill(img) { vctx.clearRect(0, 0, shCv.width, shCv.height); const k = .62 * shCv.width / Math.max(img.width, img.height); vctx.drawImage(img, (shCv.width - img.width * k) / 2, (shCv.height - img.height * k) / 2, img.width * k, img.height * k); }
-function drawSpin() {
-  const n = view.n, F = view.fs, f = ((Math.round(view.a * n) % n) + n) % n, sx = (f % SPIN_COLS) * F, sy = Math.floor(f / SPIN_COLS) * F;
-  vctx.imageSmoothingQuality = 'high'; vctx.clearRect(0, 0, shCv.width, shCv.height); vctx.drawImage(view.img, sx, sy, F, F, 0, 0, shCv.width, shCv.height);
+function closePiece() {
+  view.tok++; view.pid = null; view.on = false; disposeView();
+  shView.classList.add('hide'); document.body.classList.remove('viewing');
 }
-function closePiece() { view.pid = null; view.img = null; cancelAnimationFrame(view.raf); shView.classList.add('hide'); }
+/* called by the main loop while the shelf is open */
+const _rp = composer.passes[0];
+function viewFrame(dt) {
+  if (!view.on) return false;
+  if (!view.drag) view.v = damp(view.v, SPIN_V, wheelLam, dt);
+  if (!view.drag) view.a += view.v * dt; vGroup.rotation.y = view.a;
+  vCam.aspect = innerWidth / innerHeight; vCam.updateProjectionMatrix();
+  const sc = _rp.scene, ca = _rp.camera, bl = bloom.enabled; _rp.scene = vScene; _rp.camera = vCam; bloom.enabled = true;
+  composer.render();
+  _rp.scene = sc; _rp.camera = ca; bloom.enabled = bl;
+  return true;
+}
 function updateViewLike() {
   const p = allPieces().find(q => q.pid === view.pid); if (!p) return;
   const b = $('#shLike'); b.classList.toggle('on', myLikes().includes(p.pid)); b.querySelector('span').textContent = p.likes ? String(p.likes) : '';
 }
-$('#shLike').onclick = () => view.pid && toggleLike(view.pid);
-shView.addEventListener('click', e => { if (e.target === shView) closePiece(); });
-shCv.addEventListener('pointerdown', e => { view.drag = true; view.x = e.clientX; view.v = 0; shCv.setPointerCapture(e.pointerId); });
-shCv.addEventListener('pointermove', e => {
-  if (!view.drag) return; const dx = e.clientX - view.x; view.x = e.clientX;
-  const da = -dx / (shCv.clientWidth * 1.1); view.a += da; view.v = da / .016; view.idle = 0;
+$('#shLike').onclick = e => { e.stopPropagation(); view.pid && toggleLike(view.pid); };
+$('#shViewClose').onclick = e => { e.stopPropagation(); closePiece(); };
+// drag the piece just as the pot is dragged on the wheel
+shView.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; view.drag = true; view.x = e.clientX; view.t = performance.now(); shView.setPointerCapture(e.pointerId); });
+shView.addEventListener('pointermove', e => {
+  if (!view.drag) return; const now = performance.now(), dt = Math.max(.001, (now - view.t) / 1000), dx = e.clientX - view.x;
+  view.x = e.clientX; view.t = now; view.v = dx / dt * .004; view.a += dx * .004;
 });
-const endDrag = () => { view.drag = false; view.v = clamp(view.v, -1.5, 1.5); };
-shCv.addEventListener('pointerup', endDrag); shCv.addEventListener('pointercancel', endDrag);
+const endDrag = () => { view.drag = false; view.v = clamp(view.v, -9, 9); };
+shView.addEventListener('pointerup', endDrag); shView.addEventListener('pointercancel', endDrag);
 
 /* ---------- connecting to the shared shelf (only inside a Claude artifact) ---------- */
 $('#board').onclick = addToShelf;
