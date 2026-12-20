@@ -397,7 +397,7 @@ const sfx = (() => {
    leaves outside, shelves of work, a lamp on, a real wheel.
    ========================================================================== */
 const studio = new THREE.Group(); scene.add(studio);
-const FLOOR_Y = -2.3;
+const FLOOR_Y = -4;
 
 const woodTex = canvasTex(1024, 1024, (g, w, h) => {
   const r = mulberry(7);
@@ -499,7 +499,7 @@ const skyFill = new THREE.DirectionalLight(0xd6e4ff, .55); skyFill.position.set(
    stands on a real floor with sun coming through sheer curtains behind it.
    The same photograph, kept in high dynamic range, lights the clay and glaze.
    ========================================================================== */
-const ROOM_YAW = 2.54;                 // turns the room so its sunlit windows sit behind the wheel
+const ROOM_YAW = 2.54 - 1.13;                 // turns the room so its sunlit windows sit behind the wheel
 const SUN_DIR = (() => { const d = new THREE.Vector3(.88, .219, .422).normalize(); return d.applyAxisAngle(new THREE.Vector3(0, 1, 0), ROOM_YAW); })();
 let roomSky = null;
 new THREE.TextureLoader().load('env/room.jpg', tex => {
@@ -622,6 +622,30 @@ const dust = (() => {
 // the old built room steps aside for the photograph: only lights, the dust
 // in the sunbeam and the shadow catcher stay
 for (const c of [...studio.children]) if (!c.isLight && c !== dust && c !== shadowCatcher) c.visible = false;
+
+/* a free-standing oak shelf of finished pots against the wall behind the
+   wheel, lit by the same sun as the photographed room */
+const shelfUnit = new THREE.Group(); scene.add(shelfUnit);
+{
+  const oakTex = canvasTex(512, 512, (g, w, h) => {
+    const r = mulberry(31); g.fillStyle = '#b48c62'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 160; k++) {        // long grain lines, gently wavering
+      const y0 = r() * h, a = .02 + r() * .1, light = r() < .45;
+      g.strokeStyle = light ? `rgba(226,196,154,${a})` : `rgba(92,60,34,${a * 1.3})`; g.lineWidth = .6 + r() * 2.4;
+      g.beginPath(); for (let x = 0; x <= w; x += 8) g.lineTo(x, y0 + Math.sin(x * .012 + k) * 3 + Math.sin(x * .05 + k * 3) * .8); g.stroke();
+    }
+    for (let k = 0; k < 6; k++) { const x = r() * w, y = r() * h; g.strokeStyle = 'rgba(96,62,34,.18)'; for (let q = 1; q < 6; q++) { g.lineWidth = 1; g.beginPath(); g.ellipse(x, y, q * 7, q * 2.2, 0, 0, TAU); g.stroke(); } }
+  });
+  oakTex.wrapS = oakTex.wrapT = THREE.RepeatWrapping;
+  const oak = new THREE.MeshPhysicalMaterial({ map: oakTex, color: 0xe8ddd0, roughness: .7, clearcoat: .15, clearcoatRoughness: .6 });
+  const W = 8.4, D = 1.5, Hs = 8.2;
+  for (const sx of [-1, 1]) { const up = new THREE.Mesh(new THREE.BoxGeometry(.2, Hs, D), oak); up.position.set(sx * (W / 2 - .1), Hs / 2, 0); up.castShadow = up.receiveShadow = true; shelfUnit.add(up); }
+  const levels = [.35, 2.75, 5.15, 7.55];
+  for (const y of levels) { const pl = new THREE.Mesh(new THREE.BoxGeometry(W, .16, D), oak); pl.position.set(0, y, 0); pl.castShadow = pl.receiveShadow = true; shelfUnit.add(pl); }
+  shelfUnit.userData.levels = levels; shelfUnit.userData.W = W;
+  const back = new THREE.Vector3(Math.sin(.62), 0, -Math.cos(.62)).multiplyScalar(17);
+  shelfUnit.position.set(back.x, FLOOR_Y, back.z); shelfUnit.rotation.y = -.5;
+}
 lampLight.visible = false;
 // the window light (with its leaf pattern) comes from the photograph's windows
 key.position.copy(SUN_DIR).multiplyScalar(17); key.position.y = Math.max(key.position.y, 7);
@@ -644,7 +668,9 @@ function paintHead(clayCol) {
   headSmudge?.dispose();
   headSmudge = canvasTex(512, 512, (g, w, h) => {
     g.fillStyle = '#d6d1c8'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 90; i++) { g.strokeStyle = `rgba(0,0,0,${.02 + rnd() * .05})`; g.lineWidth = .6; g.beginPath(); g.arc(256, 256, rnd() * 256, 0, TAU); g.stroke(); }
+    // machined: hundreds of fine turning lines, a few deeper ones, a bright centre boss
+    for (let rad = 2; rad < 256; rad += 1.3) { g.strokeStyle = `rgba(${rnd() < .5 ? '0,0,0' : '255,255,255'},${.02 + rnd() * .05})`; g.lineWidth = .7; g.beginPath(); g.arc(256, 256, rad, 0, TAU); g.stroke(); }
+    for (const rad of [38, 96, 162, 220, 248]) { g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 1.4; g.beginPath(); g.arc(256, 256, rad, 0, TAU); g.stroke(); g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.beginPath(); g.arc(256, 256, rad + 1.5, 0, TAU); g.stroke(); }
     const r = mulberry(5), cc = clayCol.map(v => Math.round(v * 255)).join(',');
     for (let i = 0; i < 16; i++) {
       const a0 = r() * TAU, len = .3 + r() * 1.6, rad = 40 + r() * 210;
@@ -657,9 +683,15 @@ function paintHead(clayCol) {
 }
 const headTop = new THREE.MeshPhysicalMaterial({ color: 0xa7a29a, metalness: .9, roughness: .45, anisotropy: .5, anisotropyMap: anisoTex, envMapIntensity: .7 });
 const headSide = new THREE.MeshStandardMaterial({ color: 0x8a867e, metalness: .9, roughness: .5 });
-const head = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.26, .22, 128).translate(0, -.11, 0), [headSide, headTop, headSide]);
+// the head: a 14-inch machined disc with a chamfered edge on a short hub
+const HEAD_R = 2.05;
+const head = new THREE.Mesh(new THREE.CylinderGeometry(HEAD_R, HEAD_R - .03, .24, 128).translate(0, -.14, 0), [headSide, headTop, headSide]);
 head.receiveShadow = true; head.castShadow = true; wheel.add(head);
-for (const s of [-1, 1]) { const pin = new THREE.Mesh(new THREE.CylinderGeometry(.06, .07, .1, 16), headSide); pin.position.set(s * 1.85, .04, 0); pin.castShadow = true; head.add(pin); }
+{
+  const bevel = new THREE.Mesh(new THREE.CylinderGeometry(HEAD_R - .04, HEAD_R, .03, 128, 1, true).translate(0, -.015, 0), headSide); head.add(bevel);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(.55, .7, .4, 48).translate(0, -.46, 0), new THREE.MeshStandardMaterial({ color: 0x5e5b55, metalness: .8, roughness: .45 })); hub.castShadow = true; head.add(hub);
+}
+for (const s of [-1, 1]) { const pin = new THREE.Mesh(new THREE.CylinderGeometry(.055, .065, .1, 16), headSide); pin.position.set(s * 1.7, .04, 0); pin.castShadow = true; head.add(pin); }
 
 const panTex = canvasTex(1024, 256, (g, w, h) => {
   // clean moulded plastic, with only a soft film of dried slip low down
@@ -670,35 +702,71 @@ const panTex = canvasTex(1024, 256, (g, w, h) => {
   g.filter = 'none';
   const gr = g.createLinearGradient(0, h, 0, h * .55); gr.addColorStop(0, 'rgba(190,172,150,.35)'); gr.addColorStop(1, 'rgba(190,172,150,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
 });
-const panProf = [[2.35, -.45], [3.2, -.47], [3.38, -.42], [3.48, -.18], [3.55, .2], [3.6, .32], [3.72, .36], [3.8, .3], [3.76, .12], [3.66, -.3]].map(([x, y]) => new THREE.Vector2(x, y));
-const pan = new THREE.Mesh(new THREE.LatheGeometry(panProf, 160), new THREE.MeshPhysicalMaterial({ color: 0x9c9a95, map: panTex, roughness: .5, clearcoat: .25, clearcoatRoughness: .4, side: THREE.DoubleSide }));
+// the splash pan: a moulded two-piece tub, flat floor, sloped wall and a rolled
+// lip, its halves joined by a seam and clipped at the rim
+const panMat = new THREE.MeshPhysicalMaterial({ color: 0xa9a7a1, map: panTex, roughness: .55, clearcoat: .2, clearcoatRoughness: .45, side: THREE.DoubleSide });
+const panProf = [[.78, -.5], [3.2, -.52], [3.42, -.48], [3.56, -.2], [3.66, .16], [3.7, .26]];
+for (let k = 0; k <= 10; k++) { const a = Math.PI * (k / 10); panProf.push([3.76 + Math.sin(a - Math.PI / 2) * -.06 + .06 * Math.sin(a), .26 + .07 * Math.sin(a) + (k / 10) * 0]); }
+panProf.push([3.86, .2], [3.84, .02]);
+const pan = new THREE.Mesh(new THREE.LatheGeometry(panProf.map(([x, y]) => new THREE.Vector2(x, y)), 180), panMat);
 pan.receiveShadow = true; pan.castShadow = true; wheel.add(pan);
-const slurry = new THREE.Mesh(new THREE.RingGeometry(2.36, 3.36, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xb3a28e, roughness: .55, clearcoat: .2, clearcoatRoughness: .4, transparent: true, opacity: .55 }));
-slurry.position.y = -.43; slurry.receiveShadow = true; wheel.add(slurry);
-const powder = new THREE.MeshStandardMaterial({ color: 0x7d7b75, roughness: .55, metalness: .25 });
-const cabinet = new THREE.Mesh(new RoundedBoxGeometry(5.2, 1.5, 5.4, 4, .25), powder);
-cabinet.position.set(0, -1.25, -.2); cabinet.castShadow = true; cabinet.receiveShadow = true; wheel.add(cabinet);
-for (const [x, z] of [[-2.2, -2.4], [2.2, -2.4], [-2.2, 2], [2.2, 2]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(.1, .12, .4, 12), powder); l.position.set(x, -2.1, z); wheel.add(l); }
+{
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(3.79, .065, 12, 180).rotateX(Math.PI / 2), panMat); lip.position.y = .27; lip.castShadow = true; pan.add(lip);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(.82, .82, .16, 48, 1, true).translate(0, -.42, 0), panMat); pan.add(collar);
+  const clipM = new THREE.MeshStandardMaterial({ color: 0x77756f, roughness: .5, metalness: .3 });
+  for (const a of [0, Math.PI]) {
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(.05, .74, .1), panMat);
+    seam.position.set(Math.cos(a) * 3.62, -.12, Math.sin(a) * 3.62); seam.rotation.y = -a; seam.rotation.z = Math.cos(a) * -.28; pan.add(seam);
+    const clip = new THREE.Mesh(new RoundedBoxGeometry(.2, .22, .36, 2, .04), clipM);
+    clip.position.set(Math.cos(a) * 3.84, .24, Math.sin(a) * 3.84); clip.rotation.y = -a; clip.castShadow = true; pan.add(clip);
+  }
+}
+const slurry = new THREE.Mesh(new THREE.RingGeometry(.84, 3.36, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xb3a28e, roughness: .55, clearcoat: .2, clearcoatRoughness: .4, transparent: true, opacity: .45 }));
+slurry.position.y = -.495; slurry.receiveShadow = true; wheel.add(slurry);
+// the body: a compact powder-coated motor housing under the pan, standing on
+// four splayed steel legs with rubber feet; a rocker switch and a speed dial
+const powder = new THREE.MeshStandardMaterial({ color: 0x6f6d68, roughness: .5, metalness: .3 });
+const cabinet = new THREE.Mesh(new RoundedBoxGeometry(4.4, 1.15, 4.4, 5, .32), powder);
+cabinet.position.set(0, -1.15, 0); cabinet.castShadow = true; cabinet.receiveShadow = true; wheel.add(cabinet);
+{
+  const deck = new THREE.Mesh(new RoundedBoxGeometry(4.6, .1, 4.6, 3, .05), powder); deck.position.set(0, -.6, 0); deck.castShadow = true; wheel.add(deck);
+  const steel = new THREE.MeshStandardMaterial({ color: 0x4d4b47, roughness: .4, metalness: .75 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x1b1a19, roughness: .9 });
+  const legTop = -1.6, legH = legTop - FLOOR_Y;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const top = new THREE.Vector3(sx * 1.85, legTop, sz * 1.85), foot = new THREE.Vector3(sx * 2.25, FLOOR_Y + .08, sz * 2.25);
+    const d = foot.clone().sub(top), len = d.length();
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, len, 16), steel);
+    leg.position.copy(top).addScaledVector(d, .5); leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.normalize()); leg.castShadow = true; wheel.add(leg);
+    const shoe = new THREE.Mesh(new THREE.CylinderGeometry(.14, .17, .09, 20), rubber); shoe.position.set(foot.x, FLOOR_Y + .045, foot.z); shoe.castShadow = true; wheel.add(shoe);
+  }
+  // cross brace between the legs at the back
+  const brace = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, 4.1, 10), steel); brace.rotation.z = Math.PI / 2; brace.position.set(0, legTop - legH * .55, -2.05); wheel.add(brace);
+  const sw = new THREE.Mesh(new RoundedBoxGeometry(.34, .2, .1, 2, .03), rubber); sw.position.set(-.9, -1.15, 2.22); wheel.add(sw);
+  const rocker = new THREE.Mesh(new THREE.BoxGeometry(.22, .1, .05), new THREE.MeshStandardMaterial({ color: 0x8c2a22, roughness: .5 })); rocker.position.set(-.9, -1.12, 2.28); rocker.rotation.x = .25; wheel.add(rocker);
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(.16, .17, .12, 24).rotateX(Math.PI / 2), rubber); dial.position.set(.9, -1.15, 2.26); wheel.add(dial);
+  const tickM = new THREE.Mesh(new THREE.BoxGeometry(.025, .1, .02), new THREE.MeshStandardMaterial({ color: 0xdedad2 })); tickM.position.set(.9, -1.08, 2.33); wheel.add(tickM);
+}
 const pedal = new THREE.Group();
 {
   const base = new THREE.Mesh(new RoundedBoxGeometry(1.1, .25, 1.6, 3, .08), new THREE.MeshStandardMaterial({ color: 0x2b2a28, roughness: .7 }));
   const top = new THREE.Mesh(new RoundedBoxGeometry(.9, .1, 1.3, 3, .04), new THREE.MeshStandardMaterial({ color: 0x1a1918, roughness: .95 }));
   top.position.set(0, .2, .05); top.rotation.x = -.14; pedal.add(base, top); base.castShadow = top.castShadow = true;
-  pedal.position.set(2.2, FLOOR_Y + .13, 3.8); pedal.rotation.y = -.25; wheel.add(pedal);
-  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(2.1, FLOOR_Y + .1, 3), new THREE.Vector3(1.8, FLOOR_Y + .03, 2.4), new THREE.Vector3(1.2, FLOOR_Y + .1, 2.2), new THREE.Vector3(.9, -1.6, 2.4)]), 30, .03, 6), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .6 }));
+  pedal.position.set(2.4, FLOOR_Y + .13, 3.9); pedal.rotation.y = -.25; wheel.add(pedal);
+  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(2.3, FLOOR_Y + .1, 3.1), new THREE.Vector3(2, FLOOR_Y + .03, 2.5), new THREE.Vector3(1.4, FLOOR_Y + .05, 2.2), new THREE.Vector3(1.3, -2.4, 2.1), new THREE.Vector3(1.4, -1.4, 2.22)]), 40, .03, 6), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .6 }));
   wheel.add(cable);
 }
 { // tray with a sponge, a wooden rib and a needle tool
   const tray = new THREE.Mesh(new RoundedBoxGeometry(2.4, .14, 2.6, 3, .06), new THREE.MeshStandardMaterial({ color: 0xa7a39a, roughness: .6 }));
-  tray.position.set(4.6, -.35, .3); tray.receiveShadow = true; tray.castShadow = true; wheel.add(tray);
+  tray.position.set(4.9, -.45, .3); { const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, .08, .3), powder); arm.position.set(3.9, -.6, .3); arm.castShadow = true; wheel.add(arm); } tray.receiveShadow = true; tray.castShadow = true; wheel.add(tray);
   const sponge = new THREE.Mesh(new RoundedBoxGeometry(.9, .35, .6, 4, .14), new THREE.MeshStandardMaterial({ color: 0xc9a85c, roughness: 1 }));
-  sponge.position.set(4.3, -.1, .8); sponge.rotation.y = .4; sponge.castShadow = true; wheel.add(sponge);
+  sponge.position.set(4.6, -.2, .8); sponge.rotation.y = .4; sponge.castShadow = true; wheel.add(sponge);
   const rib = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, .05, 32), new THREE.MeshStandardMaterial({ color: 0xa9774a, roughness: .55 }));
-  rib.scale.set(1, 1, .55); rib.position.set(5.1, -.26, -.2); rib.rotation.y = -.6; rib.castShadow = true; wheel.add(rib);
+  rib.scale.set(1, 1, .55); rib.position.set(5.4, -.36, -.2); rib.rotation.y = -.6; rib.castShadow = true; wheel.add(rib);
   const needle = new THREE.Group();
   const h1 = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .8, 10), new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: .5 }));
   const n1 = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, .5, 6), headSide); n1.position.y = .6;
-  needle.add(h1, n1); needle.rotation.z = Math.PI / 2; needle.rotation.y = .3; needle.position.set(4.5, -.24, 1.35); wheel.add(needle);
+  needle.add(h1, n1); needle.rotation.z = Math.PI / 2; needle.rotation.y = .3; needle.position.set(4.8, -.34, 1.35); wheel.add(needle);
 }
 { // bucket of water on the floor
   const bucket = new THREE.Mesh(new THREE.CylinderGeometry(.95, .78, 1.7, 40, 1, true), new THREE.MeshStandardMaterial({ color: 0xdedad2, roughness: .45, side: THREE.DoubleSide }));
@@ -736,34 +804,45 @@ const embers = (() => {
 const pit = new THREE.Group(); scene.add(pit);
 const fireLight = new THREE.PointLight(0xff8030, 0, 14, 1.4); fireLight.position.set(.4, .8, 2.6); pit.add(fireLight);
 const fireLight2 = new THREE.PointLight(0xff5a10, 0, 12, 1.4); fireLight2.position.set(-1, 2.5, -1.4); pit.add(fireLight2);
+/* one tongue of flame: a narrow teardrop whose edges are eaten by rising
+   noise, so it licks, splits and tears at the tip. White-yellow where it is
+   hottest at the base, cooling through orange to a dull red at the ragged top */
 const flameMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  uniforms: { time: { value: 0 }, amt: { value: 0 } },
+  uniforms: { time: { value: 0 }, amt: { value: 0 }, seed: { value: 0 }, life: { value: 1 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform float time, amt; varying vec2 vUv;
+  fragmentShader: `uniform float time, amt, seed, life; varying vec2 vUv;
     float h(vec2 p){ p = fract(p*vec2(.1031,.103)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x); }
     float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
-    float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n(p); p*=2.03; a*=.5; } return s; }
+    float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n(p); p*=2.07; a*=.5; } return s; }
     void main(){
-      vec2 uv = vUv; float seed = floor(gl_FrontFacing ? 0. : 9.);
-      vec2 q = vec2(uv.x*3.2, uv.y*2.4 - time*2.1);
-      q.x += sin(uv.y*4. + time*1.7)*.25*uv.y;
-      float f1 = fbm(q + seed), f2 = fbm(q*2.1 + vec2(3.1, -time*1.3));
-      float xx = abs(uv.x-.5)*2.*(1. + uv.y*1.4);
-      float w = pow(max(0., 1. - xx*xx), 1.2);
-      float body = (1. - uv.y) * w * (.3 + amt*.7);
-      float f = clamp((body - (f1*.75 + f2*.45)*.8 + .12) * 2.2, 0., 1.);
-      f *= smoothstep(0., .08, uv.y) * smoothstep(1., .55, uv.y + (1.-amt)*.4);
-      vec3 c = mix(vec3(.5,.04,0.), vec3(1.,.38,.04), smoothstep(.05,.45,f));
-      c = mix(c, vec3(1.,.74,.36), smoothstep(.7,1.,f));
-      gl_FragColor = vec4(c*f*.32, 1.);
+      vec2 uv = vUv; float y = uv.y, T = time*1.0 + seed*13.;
+      // the whole tongue sways, more at the top
+      float sway = (n(vec2(T*1.3, seed*7.)) - .5)*.5*y*y + sin(T*2.3 + y*3.)*.05*y;
+      float x = (uv.x - .5 - sway);
+      // teardrop: widest a little above the base, narrowing to a point
+      float wdt = .34*(.6 + .4*smoothstep(0., .25, y))*pow(max(0., 1. - y), .75)*(.75 + .25*life);
+      float edge = 1. - abs(x)/max(wdt, 1e-3);
+      vec2 q = vec2(x*5. + seed*3., y*3.4 - T*2.8);
+      float turb = fbm(q + vec2(fbm(q*.8 + vec2(0., -T)), 0.)*.9);
+      float f = edge*1.3 + (turb - .5)*1.6*(.35 + y) - y*.55*(1.4 - life*.6);
+      f = smoothstep(0., .45, f);
+      f *= smoothstep(0., .14, y + (turb - .5)*.08);
+      // colour by heat: hotter low and in the core
+      float heat = clamp((1. - y*1.15)*(.55 + .45*edge) + (turb - .5)*.3, 0., 1.);
+      vec3 c = mix(vec3(.45,.03,0.), vec3(1.,.3,.03), smoothstep(.05, .45, heat));
+      c = mix(c, vec3(1.,.62,.2), smoothstep(.4, .75, heat));
+      c = mix(c, vec3(1.,.92,.72), smoothstep(.78, .98, heat));
+      gl_FragColor = vec4(c*f*amt*.55, 1.);
     }`,
 });
 const flames = [];
-for (let i = 0; i < 22; i++) {
-  const a = i / 22 * TAU + rnd() * .3, r = i % 4 === 0 ? .3 + rnd() * .4 : 1 + rnd() * .7;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), flameMat);
-  m.userData = { a, r, w: 1.6 + rnd() * 1.8, h: 3.5 + rnd() * 3.5, ph: rnd() * 9 }; m.renderOrder = 3; pit.add(m); flames.push(m);
+for (let i = 0; i < 30; i++) {
+  const a = i / 30 * TAU + rnd() * .25;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), flameMat.clone());
+  m.material.uniforms.seed.value = rnd() * 50;
+  m.userData = { a, r: .9 + rnd() * .45, w: .7 + rnd() * .7, h: 1.6 + rnd() * 2.6, ph: rnd() * 9, sp: .7 + rnd() * .8 };
+  m.renderOrder = 3; m.visible = false; pit.add(m); flames.push(m);
 }
 /* shells of fire that wrap all the way round the pot: a tapered open tube
    whose surface is flame, in its own angle and height, so the pot is inside
@@ -819,9 +898,9 @@ const coalMat = new THREE.ShaderMaterial({
     float h(vec2 p){ p = fract(p*vec2(.1031,.103)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x); }
     float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
     void main(){ vec2 c = vUv - .5; float r = length(c)*2.;
-      float k = n(vUv*22. + time*.4)*.6 + n(vUv*55. - time*.9)*.4;
-      float ring = smoothstep(1., .55, r) * smoothstep(.2, .45, r);
-      float f = ring * smoothstep(.35, .85, k) * amt;
+      float k = n(vUv*7. + time*.25)*.65 + n(vUv*16. - time*.5)*.35;
+      float ring = smoothstep(1., .5, r) * smoothstep(.25, .5, r);
+      float f = ring * (.35 + .65*smoothstep(.2, .9, k)) * amt * .7;
       gl_FragColor = vec4(mix(vec3(.6,.06,0.), vec3(1.,.55,.15), k) * f * 1.4, 1.); }`,
 });
 const coals = new THREE.Mesh(new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2), coalMat); coals.position.y = .02; coals.visible = false; coals.renderOrder = 2; pit.add(coals);
@@ -853,7 +932,7 @@ for (let i = 0; i < SMOKE; i++) {
    its streaks and variegation run to.
    ========================================================================== */
 const CLAYS = [
-  { id: 'stoneware', wet: '#968a80', dry: '#cdbca6', bisque: '#e0cdb2', fired: '#d3b99c', flash: '#b98c62', speck: 0, speckCol: '#6a5241' },
+  { id: 'stoneware', wet: '#968a80', dry: '#c6bdb1', bisque: '#dbd3c8', fired: '#d3b99c', flash: '#b98c62', speck: 0, speckCol: '#6a5241' },
 ].map(c => ({ ...c, wetC: hx(c.wet), dryC: hx(c.dry), bisqueC: hx(c.bisque), firedC: hx(c.fired), flashC: hx(c.flash), speckC: hx(c.speckCol) }));
 
 const GLAZES = [
@@ -1016,13 +1095,13 @@ let speckSeed = 0;
     for (let i = 0; i < SW; i++) {
       const c = j * SW + i, a = i / SW * TAU, cx = Math.cos(a), sy = Math.sin(a);
       nBlot[c] = fbm(cx * 1.6 + 3, sy * 1.6, v * 7, 4);
-      nStreak[c] = fbm(cx * 7 + 11, sy * 7, v * 1.3, 3);
-      nStreak2[c] = fbm(cx * 13, sy * 13 + 4, v * 2.2 + 9, 2);
+      nStreak[c] = fbm(cx * 3 + 11, sy * 3, v * 11, 3);
+      nStreak2[c] = fbm(cx * 6, sy * 6 + 4, v * 20 + 9, 2);
       nFine[c] = r();
       const sp = r(); speckF[c] = sp > .994 ? 1 : sp > .988 ? .5 : 0;
-      crystF[c] = Math.pow(smooth(.62, .8, fbm(cx * 18, sy * 18, v * 26 + 3, 2)), 2);
+      crystF[c] = Math.pow(smooth(.62, .8, fbm(cx * 14, sy * 14, v * 60 + 3, 2)), 2);
       ridgeBase[c] = (Math.sin(TAU * rph[j] + a + (nBlot[c] - .5) * 1.6) * .65 + Math.sin(TAU * rph[j] * .31 + a * .5 + 1.3) * .5) * (.45 + .9 * fbm(cx * 2.5 + 7, sy * 2.5, v * 9, 2));
-      featherF[c] = fbm(cx * 20 + 1, sy * 20, v * 3.2, 3) * .7 + fbm(cx * 9, sy * 9 + 3, v * 1.5, 2) * .3;
+      featherF[c] = fbm(cx * 9 + 1, sy * 9, v * 30, 3) * .7 + fbm(cx * 4, sy * 4 + 3, v * 13, 2) * .3;
       const l = fbm(cx * 30, sy * 30, v * 4, 2); latF[c] = l > .62 ? 1 : l < .38 ? -1 : 0;
     }
     ridgeAmp[j] = .35 + .3 * vnoise(j * .05, 8, 1);
@@ -1043,25 +1122,27 @@ const potMat = new THREE.MeshPhysicalMaterial({
    grain amount in surfTex.b (raw clay is gritty, glaze covers it) */
 /* wet throwing lines, far finer than the grid: long scratchy streaks round
    the pot where fingers and sponge dragged slip, each catching the light */
-const wetU = { value: 1 };
+const wetU = { value: 1 }, hardU = { value: -1 };
 potMat.onBeforeCompile = sh => {
-  sh.uniforms.wetK = wetU;
+  sh.uniforms.wetK = wetU; sh.uniforms.hardF = hardU;
   const noise = `
     float gHash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
     float gNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
       return mix(mix(gHash(i), gHash(i+vec2(1,0)), f.x), mix(gHash(i+vec2(0,1)), gHash(i+vec2(1,1)), f.x), f.y); }
     float grainN(vec2 uv){ vec2 p = uv*vec2(1100.,760.); return gNoise(p)*.6 + gNoise(p*2.3+7.)*.4; }
-    uniform float wetK;
+    uniform float wetK, hardF;
     // streaks: stretched noise, long round the pot (u) and very thin up it (v)
     float streakN(vec2 uv){ float a = gNoise(vec2(uv.x*22., uv.y*1400.)), b = gNoise(vec2(uv.x*55. + 3., uv.y*2600.)), c = gNoise(vec2(uv.x*9. + 7., uv.y*520.));
       return (a*.5 + b*.3 + c*.2); }
-    float wetMask(vec2 uv){ return wetK * step(uv.y, .46); }`;
+    float wetMask(vec2 uv){ return wetK * smoothstep(.46, .4, uv.y); }`;
   sh.fragmentShader = sh.fragmentShader
     .replace('vec2 dHdxy_fwd()', `${'float grainH(vec2 uv){ vec4 t = texture2D(bumpMap, uv); return t.x + (grainN(uv) - .5) * t.z * .035 + (streakN(uv) - .5) * .04 * wetMask(uv); }'}
 vec2 dHdxy_fwd()`)
     .replace(/texture2D\( bumpMap, (vBumpMapUv[^)]*)\)\.x/g, 'grainH( $1 )')
     .replace('#include <common>', '#include <common>\n' + noise)
     .replace('diffuseColor *= sampledDiffuseColor;', 'diffuseColor *= sampledDiffuseColor;\n\t{ float ga = texture2D(bumpMap, vMapUv).z; diffuseColor.rgb *= 1. + (grainN(vMapUv*.12) - .5) * .06 * ga; float sk = streakN(vMapUv); diffuseColor.rgb *= 1. + (sk - .5) * .16 * wetMask(vMapUv); }')
+    // hardening: a warm glow band sweeps up the outside and the inside as the clay sets
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t{ float hv = vMapUv.y < .5 ? vMapUv.y / .46 : (1. - vMapUv.y) / .46; hv += (gNoise(vec2(vMapUv.x*14., hv*6.)) - .5) * .06; float gl = exp(-pow((hv - hardF) / .085, 2.)); totalEmissiveRadiance += vec3(1., .66, .38) * gl * 1.4 * step(-.5, hardF); }')
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t{ float sk = streakN(vMapUv); roughnessFactor = mix(roughnessFactor, roughnessFactor * (.55 + .9 * (1. - smoothstep(.45, .75, sk))), wetMask(vMapUv)); }');
 };
 const potMesh = new THREE.Mesh(potGeo, potMat); potMesh.castShadow = true; potMesh.receiveShadow = true; potMesh.frustumCulled = false;
@@ -1080,8 +1161,8 @@ function computeRowGeom() {
     rowR[j] = lerp(pr[a], pr[a + 1], t); rowY[j] = lerp(py[a], py[a + 1], t);
     const dr = (pr[a + 1] - pr[a]) / dv, dy = (py[a + 1] - py[a]) / dv, l = Math.hypot(dr, dy);
     rowDs[j] = Math.max(l / SH, 1e-4); rowGv[j] = l > 1e-6 ? -dy / l : 0;
-    rowWax[j] = v < .46 && rowY[j] < .13 ? 1 : 0;
-    rowStop[j] = v < .46 && rowY[j] < .075 ? 1 : 0;
+    rowWax[j] = v < .46 && rowY[j] < .012 ? 1 : 0;
+    rowStop[j] = v < .46 && rowY[j] < .03 ? 1 : 0;
   }
 }
 
@@ -1110,19 +1191,36 @@ function splat(u, v, rad, g, amount, mobileFrac = 0) {
     }
   }
 }
-/* a bubble popping on the pot leaves a ring of glaze with a faint film inside */
-function ring(u, v, rad, g, amount) {
-  const jc = clamp(Math.round(v * SH - .5), 0, SH - 1), j0 = v * SH - .5, R2 = rad * 1.25, span = Math.ceil(R2 / rowDs[jc]) + 1;
+/* a bubble popping on the pot leaves a playful splatter: a soft ring with a
+   faint film inside, and little droplets flung out around it. It sets where it
+   lands and never runs, however thick the glaze underneath already is */
+function stain(c, g, a) {
+  const j = (c / SW) | 0; if (rowWax[j]) return;
+  amt[c * G + g] += a; tot[c] += a; wetG[c] = 1; glazeLive = true;
+}
+function dab(u, v, rad, g, amount, ringy) {
+  const jc = clamp(Math.round(v * SH - .5), 0, SH - 1), j0 = v * SH - .5, R2 = rad * (ringy ? 1.3 : 1.6), span = Math.ceil(R2 / rowDs[jc]) + 1;
   for (let j = Math.max(0, jc - span); j <= Math.min(SH - 1, jc + span); j++) {
     const dy = (j - j0) * rowDs[j]; if (Math.abs(dy) > R2) continue;
     const colW = TAU * Math.max(rowR[j], .02) / SW, half = Math.min(SW / 2, Math.sqrt(R2 * R2 - dy * dy) / colW), i0 = u * SW - .5;
-    // the ring is never thinner than about one and a half cells, so it lands soft, not as broken pixels
+    // never thinner than about one and a half cells, so it lands soft, not as broken pixels
     const sig = Math.max(.14, 1.5 * Math.max(colW, rowDs[j]) / rad);
     for (let i = Math.ceil(i0 - half); i <= Math.floor(i0 + half); i++) {
       const dx = (i - i0) * colW, d = Math.sqrt(dx * dx + dy * dy) / rad, c = j * SW + ((i % SW) + SW) % SW;
-      const w = Math.exp(-(((d - 1) / sig) ** 2)) * (.12 / sig + .2) + .16 * smooth(1.05, .8, d);
-      if (w > .02) depositCell(c, g, amount * w * (.8 + .4 * nBlot[c]), 0);
+      const w = ringy ? Math.exp(-(((d - 1) / sig) ** 2)) * (.12 / sig + .2) + .16 * smooth(1.05, .8, d)
+                      : smooth(1 + sig, 1 - sig, d);
+      if (w > .02) stain(c, g, amount * w * (.8 + .4 * nBlot[c]));
     }
+  }
+}
+function ring(u, v, rad, g, amount) {
+  dab(u, v, rad, g, amount, true);
+  const n = 6 + (rnd() * 6 | 0), a0 = rnd() * TAU;
+  for (let k = 0; k < n; k++) {
+    const a = a0 + k / n * TAU + (rnd() - .5) * .7, d = rad * (1.35 + rnd() * 1.1), rr0 = rad * (.08 + rnd() * .16);
+    const j = clamp(Math.round(v * SH - .5), 0, SH - 1), colW = TAU * Math.max(rowR[j], .02);
+    const du = Math.cos(a) * d / colW, dv = Math.sin(a) * d / (rowDs[j] * SH);
+    if (v + dv > .02 && v + dv < .46) dab(u + du, v + dv, Math.max(rr0, 1.2 * rowDs[j]), g, amount * 1.1, false);
   }
 }
 function wipe(u, v, rad, k) {
@@ -1369,6 +1467,126 @@ function revealDeco(k) {
 }
 function clearDeco() { decoA.fill(0); decoTA.fill(0); decoS.fill(0); decoOn = false; texDirty = true; }
 function srgbToLin(x) { return x / 255; }   // the grid stores sRGB-encoded values like the rest of compose()
+
+/* ---------- the shelf of finished work: pieces this wheel could make, thrown
+   shapes dipped in the same glazes, with the same pooling, breaks, drips and
+   mottling. The shelf is then photographed once from where you stand, softened
+   and hazed to match the room photo, and shown as part of the backdrop; the
+   real shelf stays behind it, invisible, to cast its shadow on the floor ---------- */
+function shelfSkin(a, b, seed) {
+  const W = 512, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d'), r = mulberry(seed), blur = 'filter' in x;
+  const A = GLAZES[a], B = b != null ? GLAZES[b] : null;
+  const rgba = (h, al) => { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${al})`; };
+  const wrap = f => { for (const dx of [-W, 0, W]) f(dx); };
+  x.fillStyle = CLAYS[0].fired; x.fillRect(0, 0, W, H);                  // toasted bare clay at the foot
+  const dip = H * (.86 + r() * .06), ph = r() * 9;
+  const edgeY = (xx, base, amp) => base + Math.sin(xx / W * TAU * 2 + ph) * amp + Math.sin(xx / W * TAU * 5 + ph * 2) * amp * .4;
+  const fill = (top, bot, g, ampTop, ampBot) => {
+    x.beginPath(); for (let xx = 0; xx <= W; xx += 8) x.lineTo(xx, edgeY(xx, top, ampTop));
+    for (let xx = W; xx >= 0; xx -= 8) x.lineTo(xx, edgeY(xx, bot, ampBot)); x.closePath();
+    const gr = x.createLinearGradient(0, top, 0, bot); gr.addColorStop(0, g.thin); gr.addColorStop(.15, g.vari); gr.addColorStop(.55, g.thick); gr.addColorStop(1, g.thick);
+    x.fillStyle = gr; x.fill();
+  };
+  if (blur) x.filter = 'blur(1.5px)';
+  fill(0, dip, A, 0, 3);
+  // cloudy mottling, round blobs, never streaks
+  if (blur) x.filter = 'blur(6px)';
+  for (let k = 0; k < 40; k++) { const cx = r() * W, cy = r() * dip, rr0 = 6 + r() * 22, col = r() < .6 ? A.vari : A.thick, al = .1 + r() * .2; wrap(dx => { x.fillStyle = rgba(col, al); x.beginPath(); x.ellipse(cx + dx, cy, rr0 * 1.3, rr0, 0, 0, TAU); x.fill(); }); }
+  if (A.speck) { x.filter = 'none'; for (let k = 0; k < 260; k++) { x.fillStyle = `rgba(60,40,25,${.3 + r() * .5})`; x.beginPath(); x.arc(r() * W, r() * dip, .6 + r() * 1.1, 0, TAU); x.fill(); } }
+  if (B) {                                                              // a second glaze dipped over the top, with a few soft drips
+    const low = H * (.3 + r() * .25);
+    if (blur) x.filter = 'blur(2px)';
+    fill(0, low, B, 0, 6);
+    for (let k = 0; k < 7; k++) { const dx0 = r() * W, len = 10 + r() * 45, wdt = 4 + r() * 6, y0 = edgeY(dx0, low, 6) - 2;
+      wrap(dx => { x.fillStyle = rgba(B.thick, .85); x.beginPath(); x.moveTo(dx0 + dx - wdt, y0); x.quadraticCurveTo(dx0 + dx - wdt * .8, y0 + len, dx0 + dx, y0 + len + wdt * .6); x.quadraticCurveTo(dx0 + dx + wdt * .8, y0 + len, dx0 + dx + wdt, y0); x.fill(); }); }
+    if (blur) x.filter = 'blur(7px)';
+    // where the two glazes mingle they go milky and pale
+    const gr = x.createLinearGradient(0, low - 16, 0, low + 22); gr.addColorStop(0, 'rgba(225,228,235,0)'); gr.addColorStop(.5, 'rgba(225,228,235,.35)'); gr.addColorStop(1, 'rgba(225,228,235,0)');
+    x.fillStyle = gr; x.fillRect(0, low - 16, W, 38);
+  }
+  // the glaze breaks thin and ambers over the rim
+  if (blur) x.filter = 'blur(2px)';
+  const rim = x.createLinearGradient(0, 0, 0, 10); rim.addColorStop(0, 'rgba(120,70,36,.75)'); rim.addColorStop(1, 'rgba(120,70,36,0)'); x.fillStyle = rim; x.fillRect(0, 0, W, 10);
+  x.filter = 'none';
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+}
+const shelfCard = { done: false, mesh: null };
+{
+  const G_ = id => GLAZES.findIndex(g => g.id === id);
+  const prof = {
+    bowl: [[0, 0], [.32, 0], [.36, .05], [.62, .3], [.8, .56], [.84, .62]],
+    cup: [[0, 0], [.34, 0], [.38, .06], [.4, .5], [.43, .95], [.45, 1.0]],
+    vase: [[0, 0], [.32, 0], [.38, .08], [.56, .55], [.5, .95], [.28, 1.28], [.25, 1.45], [.3, 1.55]],
+    jar: [[0, 0], [.4, 0], [.46, .1], [.62, .5], [.6, .85], [.45, 1.08], [.42, 1.18], [.46, 1.22]],
+    tall: [[0, 0], [.3, 0], [.34, .06], [.38, .8], [.36, 1.5], [.4, 1.75], [.42, 1.8]],
+  };
+  // combinations like the finished pieces in the references
+  const pieces = [
+    ['jar', 'Tenmoku', 'Plum'], ['bowl', 'Indigo Float', null], ['cup', 'Celadon', null], ['vase', 'Sky Blue', null], ['cup', 'Tenmoku', 'Sky Blue'],
+    ['bowl', 'Milk White', 'Plum'], ['tall', 'Moss', null], ['jar', 'Indigo Float', 'Milk White'], ['cup', 'Honey Amber', null], ['bowl', 'Celadon', null],
+    ['vase', 'Tenmoku', 'Indigo Float'], ['cup', 'Milk White', null], ['jar', 'Copper Red', null], ['tall', 'Sky Blue', 'Milk White'], ['bowl', 'Honey Amber', 'Moss'],
+  ];
+  const lv = shelfUnit.userData.levels, W = shelfUnit.userData.W, r = mulberry(123);
+  let pi = 0;
+  for (let s = 0; s < 3; s++) {
+    let x = -W / 2 + .45;
+    while (pi < pieces.length) {
+      const [shape, ga, gb] = pieces[pi], pr = prof[shape], sc = .95 + r() * .3;
+      const wdt = Math.max(...pr.map(p => p[0])) * sc;
+      if (x + wdt * 2 > W / 2 - .3) break;
+      const glossy = (GLAZES[G_(ga)].gloss ?? .9);
+      const m = new THREE.Mesh(new THREE.LatheGeometry(pr.map(([a, b]) => new THREE.Vector2(a, b)), 64),
+        new THREE.MeshPhysicalMaterial({ map: shelfSkin(G_(ga), gb ? G_(gb) : null, 200 + pi * 7), roughness: lerp(.6, .12, glossy), clearcoat: glossy, clearcoatRoughness: .2, side: THREE.DoubleSide }));
+      m.scale.setScalar(sc); m.position.set(x + wdt, lv[s] + .08, (r() - .5) * .3); m.rotation.y = r() * TAU; m.castShadow = true; m.receiveShadow = true; shelfUnit.add(m);
+      x += wdt * 2 + .3 + r() * .45; pi++;
+    }
+  }
+}
+function bakeShelf() {
+  if (shelfCard.done || !scene.environment || !roomSky) return;
+  shelfCard.done = true;
+  const S = 1024, mk = () => new THREE.WebGLRenderTarget(S, S, { type: THREE.HalfFloatType });
+  const rtA = mk(), rtB = mk();
+  const centre = shelfUnit.localToWorld(new THREE.Vector3(0, 4.1, 0));
+  const eye = new THREE.Vector3(0, 5.2, 9.5), d = eye.distanceTo(centre), half = 6.4;
+  const cam = new THREE.PerspectiveCamera(2 * Math.atan(half / d) * 180 / Math.PI, 1, .5, 100);
+  cam.position.copy(eye); cam.lookAt(centre); cam.updateMatrixWorld();
+  // photograph the shelf alone, lit by the room
+  const vis = []; scene.traverse(o => { if (o.isMesh || o.isPoints || o.isSprite || o.isLine) { vis.push([o, o.visible]); o.visible = false; } });
+  shelfUnit.traverse(o => { if (o.isMesh) o.visible = true; });
+  const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null;
+  const prevRT = renderer.getRenderTarget(), cc = new THREE.Color(); renderer.getClearColor(cc); const ca = renderer.getClearAlpha();
+  renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(rtA); renderer.clear(); renderer.render(scene, cam);
+  scene.background = bg; scene.fog = fog; for (const [o, v] of vis) o.visible = v;
+  // soften it like the photo (premultiplied, so the edges blur too) and lift it into the room's haze
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { src: { value: null }, dir: { value: new THREE.Vector2() }, haze: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: `uniform sampler2D src; uniform vec2 dir; uniform float haze; varying vec2 vUv;
+      void main(){ vec4 s = vec4(0.); float wt = 0.;
+        for (int i = -6; i <= 6; i++) { float w = exp(-float(i*i) / 12.); s += texture2D(src, vUv + dir * float(i)) * w; wt += w; }
+        s /= wt;
+        float l = dot(s.rgb, vec3(.3,.59,.11));
+        s.rgb = mix(s.rgb, vec3(l) * vec3(1.02, 1., .97), .18 * haze);
+        s.rgb = mix(s.rgb, vec3(.9, .88, .85) * s.a, .14 * haze);
+        gl_FragColor = s; }`,
+    depthTest: false, depthWrite: false,
+  }));
+  const qs = new THREE.Scene(); qs.add(quad); const oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
+  quad.material.uniforms.src.value = rtA.texture; quad.material.uniforms.dir.value.set(1.1 / S, 0); quad.material.uniforms.haze.value = 0;
+  renderer.setRenderTarget(rtB); renderer.clear(); renderer.render(qs, oc);
+  quad.material.uniforms.src.value = rtB.texture; quad.material.uniforms.dir.value.set(0, 1.1 / S); quad.material.uniforms.haze.value = 1;
+  renderer.setRenderTarget(rtA); renderer.clear(); renderer.render(qs, oc);
+  renderer.toneMapping = tm; renderer.setRenderTarget(prevRT); renderer.setClearColor(cc, ca);
+  rtB.dispose(); quad.material.dispose();
+  // the card: square to that viewpoint, filling exactly its view
+  const card = new THREE.Mesh(new THREE.PlaneGeometry(2 * half, 2 * half), new THREE.MeshBasicMaterial({ map: rtA.texture, transparent: true, premultipliedAlpha: true, depthWrite: false, fog: false }));
+  card.position.copy(centre); card.quaternion.copy(cam.quaternion); card.renderOrder = 0; scene.add(card); shelfCard.mesh = card;
+  // the real shelf now only casts its shadow
+  shelfUnit.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.colorWrite = false; o.material.depthWrite = false; o.receiveShadow = false; } });
+}
 /* =============================================================================
    PARTICLES — slip flung off the wheel, water, glaze droplets, sparks
    ========================================================================== */
@@ -1516,16 +1734,50 @@ const TOOLS = [
 ];
 const toolsEl = $('#tools'), jarsEl = $('#jars');
 TOOLS.forEach(t => { const b = document.createElement('button'); b.className = 'tool'; b.dataset.id = t.id; b.setAttribute('aria-label', t.id); b.title = t.id; b.innerHTML = `<svg viewBox="0 0 24 24">${t.icon}</svg>`; b.onclick = () => { setTool(t.id); sfx.tok(); }; toolsEl.appendChild(b); });
+/* each swatch is painted as a small fired test tile: bare clay at the top,
+   the glaze breaking thin at its wavy edge with a couple of soft drips, fine
+   streaks where it ran down, gentle mottling, a deeper pool at the foot and a
+   faint glossy highlight */
+function tileImage(g, i) {
+  const W = 78, H = 90, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), r = mulberry(70 + i * 13), blur = 'filter' in x;
+  const hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const rgba = (h, a) => `rgba(${hex(h).join(',')},${a})`;
+  x.fillStyle = '#dccbb2'; x.fillRect(0, 0, W, H);
+  // the glaze body, edge wavy with two soft drips
+  const top = H * .16, drips = [[W * (.22 + r() * .2), H * (.06 + r() * .05)], [W * (.6 + r() * .2), H * (.05 + r() * .06)]];
+  const edge = xx => { let y = top + Math.sin(xx * .19 + i) * 1.6 + Math.sin(xx * .07 + i * 2) * 2.2; for (const [dx, dl] of drips) y += dl * Math.exp(-(((xx - dx) / 3.4) ** 2)); return y; };
+  const body = new Path2D(); body.moveTo(0, H); body.lineTo(0, edge(0)); for (let xx = 0; xx <= W; xx += 2) body.lineTo(xx, edge(xx)); body.lineTo(W, H); body.closePath();
+  const gr = x.createLinearGradient(0, top, 0, H); gr.addColorStop(0, g.thin); gr.addColorStop(.16, g.vari); gr.addColorStop(.62, g.thick); gr.addColorStop(1, g.thick);
+  if (blur) x.filter = 'blur(.6px)'; x.fillStyle = gr; x.fill(body);
+  x.save(); x.clip(body);
+  // breaking thin and darker right along the edge
+  if (blur) x.filter = 'blur(1.6px)';
+  x.strokeStyle = rgba(g.thin, .9); x.lineWidth = 5; x.beginPath(); for (let xx = 0; xx <= W; xx += 2) x.lineTo(xx, edge(xx) + 1.5); x.stroke();
+  x.strokeStyle = 'rgba(70,40,20,.18)'; x.lineWidth = 2.5; x.beginPath(); for (let xx = 0; xx <= W; xx += 2) x.lineTo(xx, edge(xx) + 1); x.stroke();
+  // fine run streaks, long and thin, slightly wavering
+  if (blur) x.filter = 'blur(.9px)';
+  for (let k = 0; k < 46; k++) {
+    const sx = r() * W, sy = top + r() * H * .35, len = H * (.15 + r() * .55), light = r() < .5;
+    x.strokeStyle = light ? rgba(g.vari, .1 + r() * .18) : rgba(g.thick, .12 + r() * .2); x.lineWidth = .8 + r() * 1.8;
+    x.beginPath(); x.moveTo(sx, sy); x.bezierCurveTo(sx + (r() - .5) * 3, sy + len * .4, sx + (r() - .5) * 3, sy + len * .7, sx + (r() - .5) * 2, sy + len); x.stroke();
+  }
+  // gentle mottling
+  if (blur) x.filter = 'blur(2px)';
+  for (let k = 0; k < 18; k++) { const mx = r() * W, my = top + 10 + r() * (H - top - 10), mr = 3 + r() * 7; x.fillStyle = rgba(r() < .6 ? g.vari : g.thick, .1 + r() * .14); x.beginPath(); x.ellipse(mx, my, mr, mr * 1.4, 0, 0, TAU); x.fill(); }
+  // pooled deeper at the foot
+  x.filter = 'none';
+  const pool = x.createLinearGradient(0, H * .7, 0, H); pool.addColorStop(0, rgba(g.thick, 0)); pool.addColorStop(1, 'rgba(20,10,5,.22)'); x.fillStyle = pool; x.fillRect(0, H * .7, W, H * .3);
+  // a soft glossy highlight
+  if (blur) x.filter = 'blur(3px)';
+  const hl = x.createLinearGradient(0, 0, W, 0); hl.addColorStop(.12, 'rgba(255,255,255,0)'); hl.addColorStop(.24, 'rgba(255,255,255,.2)'); hl.addColorStop(.34, 'rgba(255,255,255,0)');
+  x.fillStyle = hl; x.fillRect(0, top + 6, W, H);
+  x.restore(); x.filter = 'none';
+  return c.toDataURL();
+}
 GLAZES.forEach((g, i) => {
   const b = document.createElement('button'); b.className = 'jar'; b.setAttribute('aria-label', g.id); b.title = g.id;
-  // a fired test tile: bare clay at the top, the glaze thin where it broke
-  // over the edge and pooled deep at the foot, with a soft run line
-  const r = mulberry(40 + i), d1 = 18 + r() * 22, d2 = 55 + r() * 25;
-  b.style.background = [
-    `radial-gradient(ellipse 22% 30% at ${d1}% 12%, ${g.thin} 0 58%, transparent 64%)`,
-    `radial-gradient(ellipse 18% 24% at ${d2}% 10%, ${g.thin} 0 55%, transparent 62%)`,
-    `linear-gradient(178deg, #d9c8af 0 8%, ${g.thin} 13%, ${g.vari} 34%, ${g.thick} 72%, ${g.thick} 100%)`,
-  ].join(',');
+  b.style.background = `url(${tileImage(g, i)}) center/cover`;
   b.onclick = () => { setGlaze(i); sfx.plip(.7 + i * .06); };
   jarsEl.appendChild(b);
 });
@@ -1584,11 +1836,11 @@ function setStage(s) {
   stage = s; stageT = 0; S = { interacted: false, idle: 0 };
   updateSteps();
   show($('#glazeUI'), s === 'glaze'); show($('#revealUI'), s === 'done');
-  show(stepsEl, s !== 'done');
+  show(stepsEl, true);
   show(nextBtn, false);
   // the next button names where it goes: the next step's icon, then the arrow
   { const to = s === 'throw' ? STEP_ICONS[1] : s === 'glaze' ? STEP_ICONS[2] : null;
-    nextBtn.innerHTML = (to ? `<svg class="to" viewBox="0 0 24 24">${to}</svg>` : '') + '<svg viewBox="0 0 24 24"><path d="M5 12h13.5"/><path d="M13 6.5l5.5 5.5-5.5 5.5"/></svg>';
+    nextBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12h13.5"/><path d="M13 6.5l5.5 5.5-5.5 5.5"/></svg>' + (to ? `<svg class="to" viewBox="0 0 24 24">${to}</svg>` : '');
     nextBtn.setAttribute('aria-label', s === 'throw' ? 'Next: glaze' : s === 'glaze' ? 'Next: fire' : 'Next'); }
   ENTER[s] && ENTER[s]();
 }
@@ -1606,13 +1858,17 @@ function resetPot() {
 }
 function moundProfile(c) {
   const up = Math.max(c, 0);
-  pot.H = 1.5 * (1 + .5 * up);
-  const sc = 1 / Math.sqrt(1 + .5 * up);
-  for (let i = 0; i < N; i++) { const h = i / (N - 1); pot.R[i] = 1.25 * sc * (1 - .32 * h * h - .05 * h) * (1 + .08 * Math.exp(-h * 10)); }
-  pot.dome = .62 * sc;
+  // a freshly slapped-down ball: low, wide and gently domed, a little
+  // flared where it squashed onto the head; centring cones it up taller
+  pot.H = .78 * (1 + 1.1 * up);
+  const sc = 1 / Math.sqrt(1 + 1.1 * up);
+  for (let i = 0; i < N; i++) { const h = i / (N - 1); pot.R[i] = 1.5 * sc * (1 - .1 * h * h) * (1 + .05 * Math.exp(-h * 9)); }
+  pot.dome = .8 * sc;
 }
 
 function useStudio() {
+  hardU.value = -1;
+  if (shelfCard.mesh) shelfCard.mesh.material.color.setScalar(1);
   studio.visible = true; wheel.visible = true; embers.visible = false; for (const f of flames) f.visible = false; for (const sh of fireShells) sh.visible = false; coals.visible = false; for (const s of smokeP) { s.m.visible = false; s.life = 0; } fireLight.intensity = fireLight2.intensity = 0;
   scene.environmentIntensity = 1; if (roomSky) roomSky.material.color.setScalar(1); scene.background.set(0xb9a994); scene.fog.color.set(0xc9bba8); fogBase = .0035;
   key.intensity = 4.2; key.color.set(0xffe2bd); key.position.copy(STUDIO_KEY); key.target.position.set(0, .6, 0);
@@ -1627,7 +1883,7 @@ const ENTER = {
     tweens.length = 0; useStudio(); resetPot(); paintHead(look.clay.wetC);
     wheelTarget = 7.5; S.phase = 'open'; S.k = 0; S.depthT = 0;
     S.R0 = Float32Array.from(pot.R); S.H0 = pot.H; S.dome0 = pot.dome;
-    frame(1.1, 3.8, 6.2, .5, 0);
+    frame(1.1, 3.8, 6.2, .62, 0);
     updatePotGeometry(); compose();
   },
   dry() {
@@ -1635,20 +1891,23 @@ const ENTER = {
     // the room, the pot dries pale and leather-hard, then bone-hard bisque
     wheelTarget = 0; sfx.zip(); buzz(20);
     const a0 = Math.atan2(STUDIO_KEY.z, STUDIO_KEY.x), r = Math.hypot(STUDIO_KEY.x, STUDIO_KEY.z);
-    frame(pot.H * .5, pot.H + 2.2, maxR() * 2 + 3, .28, 0);
-    wait(.7, () => {
+    frame(pot.H * .5, pot.H + 2.2, maxR() * 2 + 3, .42, 0);
+    wait(.4, () => {
       sfx.whoosh(); sfx.dryWind();
-      tween(4.6, (k, raw) => {
-        if (raw > .3 && rnd() < .05) sfx.tick();
+      tween(2.6, (k, raw) => {
+        if (raw > .2 && rnd() < .08) sfx.tick();
         const day = Math.sin(raw * Math.PI);
-        look.wet = 1 - smooth(.05, .65, raw); look.bisque = smooth(.6, .95, raw); texDirty = true;
+        // the glow climbs from the foot to the rim and the clay sets behind it
+        hardU.value = lerp(-.12, 1.15, smooth(.04, .9, raw));
+        look.wet = 1 - smooth(.08, .8, raw); look.bisque = smooth(.45, .95, raw); texDirty = true;
+        bloom.strength = BLOOM_BASE + .12 * Math.sin(Math.PI * smooth(.04, .95, raw));
         key.position.set(Math.cos(a0 + day * 1.5) * r, STUDIO_KEY.y - day * 3, Math.sin(a0 + day * 1.5) * r);
         key.intensity = 4.2 * (1 - .5 * day);
         key.color.setRGB(1, lerp(.89, .62, day), lerp(.74, .42, day));
         
         S.wind = 1 + day * 5;
       }, () => {
-        key.position.copy(STUDIO_KEY); key.color.set(0xffe2bd); key.intensity = 4.2;
+        key.position.copy(STUDIO_KEY); key.color.set(0xffe2bd); key.intensity = 4.2; hardU.value = -1; bloom.strength = BLOOM_BASE;
         bottomDisc.material.color.setRGB(...look.clay.bisqueC, THREE.SRGBColorSpace);
         setStage('glaze');
       }, k => k);
@@ -1658,13 +1917,13 @@ const ENTER = {
     useStudio();
     wheelTarget = .9; wheelLam = .7; setTool(GS.tool); setGlaze(GS.g); GS.used = {}; GS.sweep = null;
     computeRowGeom();
-    frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .32, 0);
+    frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .46, 0);
   },
   fire() {
     wheelTarget = 0; sfx.ignite(); sfx.roar(.2);
     for (const s of smokeP) { s.m.visible = false; s.life = 0; }
     embers.visible = true; bloom.enabled = true;
-    frame(pot.H * .6, pot.H + 3.6, maxR() * 2 + 4, .22, 0);
+    frame(pot.H * .6, pot.H + 3.6, maxR() * 2 + 4, .34, 0);
     rig.yaw = -.25;
     S.ready = true; S.t = 0;
   },
@@ -1674,7 +1933,7 @@ const ENTER = {
     bottomDisc.material.color.setRGB(...look.clay.firedC, THREE.SRGBColorSpace);
     look.fired = 1; texDirty = true; compose();
     S.vel = 0;
-    frame(pot.H * .5, pot.H + 2.2, maxR() * 2 + 3, .22, 0, 1);
+    frame(pot.H * .5, pot.H + 2.2, maxR() * 2 + 3, .36, 0, 1);
     rig.yaw = -.2;
     sfx.swell();
   },
@@ -1718,7 +1977,7 @@ function openStep(dt) {
     const from = S.k;
     tween(.6, k => applyOpen(lerp(from, 1, k)), () => {
       pot.V0 = volume(pot.T); S.phase = 'shape'; S.mode = null; S.ridgeT = 0; S.interacted = false; stageT = 0;
-      frame(pot.H * .5 + .1, pot.H + 1.6, maxR() * 2 + 1.8, .22, 0);
+      frame(pot.H * .5 + .1, pot.H + 1.6, maxR() * 2 + 1.8, .38, 0);
     });
   }
 }
@@ -1745,7 +2004,7 @@ function shapeStep(dt) {
   if (S.mode === 'rim') {
     const Ht = clamp(S.H0 + (p.y - S.y0), .9, 4.6);
     pot.H = damp(pot.H, Ht, 5, dt);
-    const rt = clamp(ax - S.off * decay, pot.T + .12, 2.4);
+    const rt = clamp(ax - S.off * decay, pot.T + .1, 2.4);
     S.pull = rt - pot.R[N - 1];
     const k = 1 - Math.exp(-6 * dt);
     for (let i = 0; i < N; i++) { const w = Math.exp(-(((N - 1 - i) / (N * .17)) ** 2)); pot.R[i] += (rt - pot.R[i]) * w * k; }
@@ -1753,7 +2012,7 @@ function shapeStep(dt) {
   } else {
     const y = clamp(p.y, 0, pot.H);
     fi = (y - FOOT) / (pot.H - FOOT) * (N - 1);
-    const rt = clamp(ax - S.off * decay, pot.T + .11, 2.4);
+    const rt = clamp(ax - S.off * decay, pot.T + .1, 2.4);
     S.pull = rt - pot.R[clamp(Math.round(fi), 0, N - 1)];
     const k = 1 - Math.exp(-7 * dt), sig = N * .11;
     for (let i = 0; i < N; i++) { const w = Math.exp(-(((i - fi) / sig) ** 2)); pot.R[i] += (rt - pot.R[i]) * w * k; }
@@ -1765,13 +2024,14 @@ function shapeStep(dt) {
   for (let i = N - 2; i >= 0; i--) R[i] = clamp(R[i], R[i + 1] - maxd, R[i + 1] + maxd);
   R[0] = clamp(R[0], .55, 2.1);
   for (let i = 1; i < N; i++) R[i] = clamp(R[i], pot.T + .1, 2.4);
-  // pulling outward thins the wall: fingers squeeze clay off into slurry
-  if (S.pull > .02) {
-    const Vmin = volume(TMIN + .015);
-    pot.V0 = Math.max(Vmin, pot.V0 * (1 - clamp(S.pull, 0, 1.2) * 1.1 * dt));
-  }
-  pot.T = solveT();
-  if (pot.T < TMIN) { pot.R.set(prevR); pot.H = prevH; pot.T = prevT; buzz(8); }
+  // the wall only ever gets thinner: pulling outward squeezes it thin quickly
+  // (the extra clay comes off as slurry), lifting the rim stretches it a little,
+  // and pushing back in narrows the pot without fattening the wall again
+  let T = pot.T;
+  if (S.pull > .015) T = TMIN + (T - TMIN) * Math.exp(-clamp(S.pull, 0, 1) * 5.5 * dt);
+  if (pot.H > prevH) T = TMIN + (T - TMIN) * (prevH / pot.H);
+  pot.T = Math.max(TMIN, T); pot.V0 = volume(pot.T);
+  for (let i = 1; i < N; i++) if (R[i] < pot.T + .1) R[i] = pot.T + .1;
   pot.depth = pot.H - pot.F;
   let moved = Math.abs(pot.H - prevH) * 3; for (let i = 0; i < N; i++) moved += Math.abs(pot.R[i] - prevR[i]);
   if (moved > .004) S.shaped = true;
@@ -1817,7 +2077,7 @@ function coatRow(j, g, jl) {
   for (let i = 0; i < SW; i++) {
     const c = j * SW + i;
     let a = .55 * (.88 + .24 * nBlot[c]), m = 0;
-    if (nearLine) m = (.12 + .6 * Math.pow(nStreak2[c], 3) * 4) * (1 - (j - jl) / 5);
+    if (nearLine) m = (.05 + .8 * Math.pow(nStreak2[c], 5) * 4) * (1 - (j - jl) / 5);
     if (v > .93) m += .25;
     depositCell(c, g, a, m);
   }
@@ -1832,7 +2092,8 @@ function blowBubble() {
   if (blist.length >= BMAX) return;
   blist.push({ from, to, p: from.clone(), t: 0, dur: rr(.28, .5), r, s: 0, ph: rnd() * 9, col, pop: () => {
     ring(uu, vv, r * rr(.75, 1), g, rr(.55, .9)); texDirty = true; sfx.pop(r * 8);
-    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; spawn({ x: to.x, y: to.y, z: to.z, vx: Math.cos(a) * rr(.8, 1.6), vy: rr(.1, 1.2), vz: Math.sin(a) * rr(.8, 1.6), s: rr(.006, .014), c: GLAZES[g].rawC, floor: -.4, life: .45 }); }
+    // a quick spray of tiny droplets that bursts outward and vanishes, not drops falling
+    for (let i = 0; i < 14; i++) { const a = i / 14 * TAU + rr(-.2, .2), sp = rr(1.2, 2.6); spawn({ x: to.x, y: to.y, z: to.z, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * .8, vz: rr(-.6, .6), s: rr(.006, .012), c: GLAZES[g].rawC, g: .08, life: rr(.14, .24) }); }
   } });
 }
 function glazeStep(dt) {
@@ -1882,12 +2143,8 @@ function fireStep(dt) {
   S.t += dt; const t = S.t;
   const amt = smooth(.1, 1.3, t) * smooth(5.6, 4.4, t);          // the flames
   const glowK = smooth(1, 3.8, t) * smooth(6.6, 4.6, t);          // the pot glowing
-  flameMat.uniforms.time.value = time; flameMat.uniforms.amt.value = amt;
   const R0 = maxR() + .35, H0 = pot.H + 2.6;
-  for (const sh of fireShells) {
-    const u = sh.material.uniforms; u.time.value = time; u.amt.value = amt;
-    sh.scale.set(R0 * sh.userData.r, H0 * (.8 + .35 * amt), R0 * sh.userData.r); sh.visible = amt > .01;
-  }
+  for (const sh of fireShells) sh.visible = false;
   coalMat.uniforms.time.value = time; coalMat.uniforms.amt.value = smooth(0, .8, t) * smooth(6.8, 5, t);
   coals.scale.setScalar(R0 + .9); coals.visible = coalMat.uniforms.amt.value > .01;
   const fl = .75 + .25 * Math.sin(time * 13) * Math.sin(time * 7.3 + 1) + .1 * (rnd() - .5);
@@ -1895,16 +2152,22 @@ function fireStep(dt) {
   fireLight.color.copy(blackbody(1100 + 150 * fl)); fireLight2.color.copy(blackbody(980));
   const cq = camera.quaternion;
   for (const f of flames) {
-    const u = f.userData, a = u.a + time * (.9 + .3 * Math.sin(u.ph)) + Math.sin(time * .7 + u.a) * .1;   // tongues orbit the pot
-    const rr0 = u.r * (maxR() + .2);
+    // each tongue flares and dies on its own cycle, in waves running round the pot,
+    // so there are always gaps where the pot shows through
+    const u = f.userData, a = u.a + time * .35 * u.sp;
+    const wave = .5 + .5 * Math.sin(time * 1.7 * u.sp + u.a * 3 + u.ph);
+    const life = Math.pow(wave, 1.6) * (.75 + .25 * Math.sin(time * 6.3 + u.ph * 3));
+    const rr0 = u.r * (maxR() + .15);
     f.position.set(Math.cos(a) * rr0, 0, Math.sin(a) * rr0);
     f.quaternion.copy(cq);
-    f.scale.set(u.w * (.8 + .2 * amt), (pot.H * .5 + u.h) * amt * (.8 + .25 * Math.sin(time * 3.3 + u.ph) * Math.sin(time * 1.7 + u.ph * 2)), 1);
-    f.visible = amt > .01;
+    const hh = (pot.H * .45 + u.h) * amt * (.3 + .9 * life);
+    f.scale.set(u.w * (.85 + .3 * life) * (.6 + .4 * amt), Math.max(.01, hh), 1);
+    const mu = f.material.uniforms; mu.time.value = time; mu.amt.value = amt * (.35 + .65 * life); mu.life.value = life;
+    f.visible = amt > .01 && hh > .05;
   }
   // the glaze melts and runs while the pot is red hot
   look.fired = smooth(1.4, 4.2, t);
-  if (t > 1.6 && t < 4.6) { if (frameN % 2 === 0) melt(dt * 2, .25); flowStep(dt, 16, .3); }
+  if (t > 1.6 && t < 4.6) { if (frameN % 2 === 0) melt(dt * 1.2, .15); flowStep(dt, 10, .4); }
   if (frameN % 2 === 0 || look.fired < 1) texDirty = true;
   potMat.emissive.copy(blackbody(950 + 250 * glowK)).multiplyScalar(glowK * .55);
   embers.material.uniforms.heat.value = amt;
@@ -1929,7 +2192,7 @@ function fireStep(dt) {
   rig.yaw = damp(rig.yaw, -.25 + t * .03, .5, dt);
   // the room goes dim behind the fire and comes back after
   const dim = smooth(0, 1.2, t) * smooth(6.6, 5, t);
-  key.intensity = 4.2 * (1 - .8 * dim);  hemi.intensity = .35 * (1 - .7 * dim); if (roomSky) roomSky.material.color.setScalar(1 - .72 * dim); sun.intensity = 1.6 * (1 - .75 * dim); skyFill.intensity = .55 * (1 - .7 * dim); sunBeams[0].material.uniforms.k.value = 1 - .8 * dim;
+  key.intensity = 4.2 * (1 - .8 * dim);  hemi.intensity = .35 * (1 - .7 * dim); if (roomSky) roomSky.material.color.setScalar(1 - .72 * dim); if (shelfCard.mesh) shelfCard.mesh.material.color.setScalar(1 - .72 * dim); sun.intensity = 1.6 * (1 - .75 * dim); skyFill.intensity = .55 * (1 - .7 * dim); sunBeams[0].material.uniforms.k.value = 1 - .8 * dim;
   rim.intensity = 2.2 * (1 - .8 * dim); rim2.intensity = 1.2 * (1 - .8 * dim); bounce.intensity = .5 * (1 - dim);
   scene.environmentIntensity = 1 * (1 - .75 * dim);
   if (t > FIRE_T && !S.done) {
@@ -2017,7 +2280,7 @@ addEventListener('pointermove', e => {
 function up(e) {
   if (!input.down || e.pointerId !== input.id) return;
   input.down = false;
-  if (stage === 'throw' && S.phase === 'shape') { S.mode = null; frame(pot.H * .5 + .1, pot.H + 1.6, maxR() * 2 + 1.8, .22, 0); }
+  if (stage === 'throw' && S.phase === 'shape') { S.mode = null; frame(pot.H * .5 + .1, pot.H + 1.6, maxR() * 2 + 1.8, .38, 0); }
   if (stage === 'glaze') glazeUp();
 }
 addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -2045,6 +2308,7 @@ function loop(now) {
   if (S.download) { S.download = false; canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'my-pot.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }); }
 }
 function update(dt) {
+  if (!shelfCard.done) bakeShelf();
   time += dt; frameN++; wetU.value = look.wet;
   stageT += dt; S.idle = (S.idle || 0) + dt;
   runTweens(dt);
@@ -2073,7 +2337,7 @@ renderer.compile(scene, camera);
 requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); setVeil(0, 1.8); });
 // test hook: advance game time without waiting for frames
 window.__clay = {
-  advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
+  rig, camera, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
   jump(to = 'glaze') {
     setStage('throw'); tweens.length = 0;
     pot.H = 2.6; pot.T = .2; pot.F = .3; pot.open = 1; pot.dome = .3; pot.wob = 0; pot.irr = .08; pot.depth = pot.H - pot.F;
