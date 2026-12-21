@@ -378,7 +378,7 @@ const sfx = (() => {
   return {
     init, get ctx() { return ctx; },
     toggle() { on = !on; if (master) set(master.gain, on ? .9 : 0, .2); return on; },
-    hum(speed) { if (!ctx) return; const s = clamp(speed / 7.5, 0, 1.4); set(loops.hum.g.gain, s * .07, .2); set(loops.hum.o1.frequency, 34 + s * 20, .3); set(loops.hum.o2.frequency, 68 + s * 40, .3); set(loops.hum.f.frequency, 120 + s * 120, .3); },
+    hum(speed) { if (!ctx) return; const s = clamp(speed / 7.5, 0, 1.4); set(loops.hum.g.gain, s * .045, .2); set(loops.hum.o1.frequency, 34 + s * 20, .3); set(loops.hum.o2.frequency, 68 + s * 40, .3); set(loops.hum.f.frequency, 110 + s * 90, .3); },
     squelch(a, b = 700) {
       if (!ctx) return; a = clamp(a, 0, 1);
       set(loops.squelch.g.gain, a * .45, .12); set(loops.squelch.f.frequency, 380 + a * 420 + (b - 700) * .25, .2); set(loops.squelch.low.gain, .4 + a * .7, .2);
