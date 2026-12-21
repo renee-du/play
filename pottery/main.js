@@ -2344,9 +2344,14 @@ function fireStep(dt) {
       // hug an outer envelope (mostly the widest part), so a narrow waist never
       // bends the tongues sideways and smears them into streaks
       const rad = (lerp((yc(y - .35) + yc(y) * 2 + yc(y + .35)) * .25, mR, .75) + .18) * u.r * (1 - .55 * curl);
+      // stay inside the splash pan: on a wide plate the tongues otherwise start beyond its wall,
+      // and the wall slices every base off along one straight line. Soft limit, leaning out as
+      // they rise past the lip, so the path never kinks
+      const lim = 3.2 + 1.1 * Math.max(0, y - .05), sk = .3;
+      const radC = .5 * (rad + lim - Math.sqrt((rad - lim) * (rad - lim) + sk * sk));   // smooth min
       const ang = u.a + spinA * u.sp * .5 + sv * tw
         + Math.sin(time * 3.1 * u.sp + sv * 5 + u.ph) * .12 * sv;       // flutter
-      return out.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+      return out.set(Math.cos(ang) * radC, y, Math.sin(ang) * radC);
     };
     let plen = 0; pathAt(0, P1);
     for (let k = 1; k <= 12; k++) { pathAt(k / 12, P0); plen += P0.distanceTo(P1); P1.copy(P0); }
@@ -2564,7 +2569,7 @@ window.__clay = {
    likes/<user> {pids:[...]}; images go through artifact assets.
    ========================================================================== */
 const SPIN_N = 36, SPIN_COLS = 6, SPIN_S = 448;
-const SHF = { db: null, assets: null, me: null, people: new Map(), likes: new Map(), mine: [], open: false, sort: 'recent', ready: false, saving: false, shelvedPot: false, focus: null };
+const SHF = { db: null, assets: null, me: null, people: new Map(), likes: new Map(), mine: [], open: false, sort: 'recent', ready: false, status: 'loading', saving: false, shelvedPot: false, focus: null };
 const shelfEl = $('#shelf'), shRows = $('#shRows'), shCount = $('#shCount'), shView = $('#shView');
 const ID_OK = /^[A-Za-z0-9_-]{6,80}$/;
 // the public site keeps its shelf on a small Cloudflare Worker (pottery/server/); inside a
@@ -2749,6 +2754,12 @@ function renderShelf() {
     row.append(items, plank); frag.appendChild(row);
   }
   shCache = nextCache;
+  if (!list.length) {
+    const em = document.createElement('div'); em.className = 'sh-empty';
+    em.textContent = SHF.status === 'off' ? 'The shelf can\u2019t be reached right now. Try again in a moment.'
+      : SHF.status === 'loading' ? 'Loading the shelf\u2026' : 'Nothing on the shelf yet. Finish a piece and add it here.';
+    frag.appendChild(em);
+  }
   const top = shRows.scrollTop; shRows.replaceChildren(frag); shRows.scrollTop = top;
   if (SHF.focus) { const el = shCache.get(SHF.focus); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => el.classList.remove('new'), 2400); } SHF.focus = null; }
   if (view.pid) updateViewLike();
@@ -2765,8 +2776,10 @@ async function toggleLike(pid) {
 }
 
 function openShelf() {
-  if (!SHF.ready) return;
-  SHF.open = true; shelfEl.classList.remove('hide'); shelfEl.setAttribute('aria-hidden', 'false'); if (SHF.refresh) SHF.refresh().catch(() => { });
+  // open straight away even while it is still loading or the server is unreachable: the shelf
+  // says so itself, rather than the button silently doing nothing
+  SHF.open = true; shelfEl.classList.remove('hide'); shelfEl.setAttribute('aria-hidden', 'false');
+  if (SHF.refresh) SHF.refresh().catch(() => { SHF.status = 'off'; renderShelf(); });
   document.body.classList.add('shelving'); renderShelf();
 }
 function closeShelf() {
@@ -2984,8 +2997,8 @@ $('#board').onclick = addToShelf;
       blobBase = SHELF_API + '/blob/';
       const { db, assets, me } = await publicShelf(SHELF_API);
       SHF.db = db; SHF.assets = assets; SHF.me = me;
-      const t = setTimeout(() => { SHF.ready = true; }, 10000);
-      db.collection('shelf').onSnapshot(qs => { clearTimeout(t); SHF.ready = true; SHF.people.clear(); for (const d of qs.docs) SHF.people.set(d.id, d.data().items || []); renderShelf(); }, e => { clearTimeout(t); console.warn('shelf read', e); });
+      const t = setTimeout(() => { SHF.ready = true; if (SHF.status === 'loading') { SHF.status = 'off'; renderShelf(); } }, 10000);
+      db.collection('shelf').onSnapshot(qs => { clearTimeout(t); SHF.ready = true; SHF.status = 'ok'; SHF.people.clear(); for (const d of qs.docs) SHF.people.set(d.id, d.data().items || []); renderShelf(); }, e => { clearTimeout(t); SHF.ready = true; SHF.status = 'off'; renderShelf(); console.warn('shelf read', e); });
       db.collection('likes').onSnapshot(qs => { SHF.likes.clear(); for (const d of qs.docs) SHF.likes.set(d.id, d.data().pids || []); renderShelf(); }, () => { });
       $('#shelfBtn').classList.remove('hide'); document.body.classList.add('can-shelve');
     } catch (e) { console.warn('shelf off', e); }
@@ -2998,12 +3011,12 @@ $('#board').onclick = addToShelf;
     SHF.me = user ? await user.id().catch(() => null) : null;
     // the artifact's owner may take any piece down; everyone else only their own
     SHF.owner = user && user.isOwner ? !!(await user.isOwner().catch(() => false)) : false;
-    const t = setTimeout(() => { SHF.ready = true; }, 10000);
+    const t = setTimeout(() => { SHF.ready = true; if (SHF.status === 'loading') { SHF.status = 'off'; renderShelf(); } }, 10000);
     db.collection('shelf').onSnapshot(qs => {
-      clearTimeout(t); SHF.ready = true; SHF.people.clear();
+      clearTimeout(t); SHF.ready = true; SHF.status = 'ok'; SHF.people.clear();
       for (const d of qs.docs) { const v = d.data() || {}; SHF.people.set(d.id, Array.isArray(v.items) ? v.items : []); }
       renderShelf();
-    }, e => { clearTimeout(t); SHF.ready = true; console.warn('shelf read', e); });
+    }, e => { clearTimeout(t); SHF.ready = true; SHF.status = 'off'; renderShelf(); console.warn('shelf read', e); });
     db.collection('likes').onSnapshot(qs => {
       SHF.likes.clear();
       for (const d of qs.docs) { const v = d.data() || {}; SHF.likes.set(d.id, Array.isArray(v.pids) ? v.pids.filter(p => typeof p === 'string') : []); }
