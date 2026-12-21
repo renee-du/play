@@ -24,6 +24,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .dock button.hide{display:none}
 .dock button:not(.hide){animation:rise .6s ease both}
 .dock .pillb{height:44px;padding:0 18px 0 15px;border-radius:999px;font:500 14px/1 system-ui,-apple-system,sans-serif;white-space:nowrap}
+@media (max-width:480px){.dock:not(.topleft){gap:6px}.dock:not(.topleft) .pillb{height:40px;padding:0 11px 0 9px;gap:6px;font-size:13px}.dock:not(.topleft) .pillb svg{width:16px;height:16px}}
+@media (max-width:370px){.dock:not(.topleft) .pillb{padding:0 12px;font-size:12.5px}.dock:not(.topleft) .pillb svg{display:none}}
 .dock .iconb{width:44px;height:44px;border-radius:50%;color:#7d746b}
 .dock.topleft{left:calc(env(safe-area-inset-left,0px) + 14px);top:calc(env(safe-area-inset-top,0px) + 14px);bottom:auto;transform:none}
 .dock.topleft .pillb{height:38px;padding:0 14px 0 11px;gap:7px;font-size:13px;background:var(--wash);color:var(--icon-hi);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;transition:color .2s,background .2s}
@@ -44,9 +46,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .sheet.open,.gal.open{display:block}
 .sheet{background:rgba(40,36,32,.28);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:fade .35s ease both}
 @keyframes fade{from{opacity:0}}
-.card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100vw - 32px));background:#fbfaf8;border-radius:18px;box-shadow:0 24px 60px rgba(40,30,20,.22);padding:14px;box-sizing:border-box;animation:lift .45s cubic-bezier(.2,.8,.2,1) both}
+.card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100vw - 32px));background:#fbfaf8;border-radius:18px;box-shadow:0 24px 60px rgba(40,30,20,.22);padding:14px;box-sizing:border-box;max-height:calc(100vh - 16px);overflow:auto;animation:lift .45s cubic-bezier(.2,.8,.2,1) both}
 @keyframes lift{from{opacity:0;transform:translate(-50%,-46%)}}
-.card img{display:block;width:100%;max-height:52vh;object-fit:cover;border-radius:10px;background:#e9e5df}
+.card img{display:block;width:100%;max-height:min(52vh,calc(100vh - 200px));object-fit:cover;border-radius:10px;background:#e9e5df}
 .card input{display:block;width:100%;box-sizing:border-box;margin:12px 0 10px;border:0;border-bottom:1px solid #d9d3cb;background:transparent;font:italic 22px/1.3 "Cormorant Garamond",Georgia,serif;color:#2f2b28;padding:6px 2px;outline:none;text-align:center}
 .card input{-webkit-user-select:text;user-select:text}
 .count{margin:-6px 0 10px;text-align:center;font:12px/1 system-ui,-apple-system,sans-serif;color:#a39a91;font-variant-numeric:tabular-nums}
@@ -77,6 +79,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .grid{display:flex;justify-content:center;align-items:flex-start;gap:14px;padding:4px calc(env(safe-area-inset-right,0px) + 14px) calc(env(safe-area-inset-bottom,0px) + 40px) calc(env(safe-area-inset-left,0px) + 14px);max-width:1200px;margin:0 auto}
 .grid .col{display:flex;flex-direction:column;gap:16px;flex:0 1 auto;min-width:0}
 .post{margin:0;background:#fbfaf8;border-radius:0;overflow:hidden;box-shadow:0 1px 2px rgba(40,30,20,.06),0 8px 24px rgba(40,30,20,.06);animation:lift2 .5s ease both}
+
+.post.seen{animation:none}
 @keyframes lift2{from{opacity:0;transform:translateY(8px)}}
 .post.mine{box-shadow:0 0 0 2px #c9a456,0 8px 24px rgba(40,30,20,.1)}
 .post img{display:block;width:100%;height:auto;background:#e9e5df}
@@ -87,7 +91,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .heart[aria-pressed="true"] svg{fill:currentColor}
 .heart.pop svg{animation:pop .4s ease}
 @keyframes pop{40%{transform:scale(1.3)}}
-.del{border:0;background:transparent;color:#b0574b;cursor:pointer;font:12px system-ui,sans-serif;padding:6px}
+.del{border:0;background:transparent;color:#9a8f85;cursor:pointer;font:12px system-ui,sans-serif;padding:6px;border-radius:999px;transition:color .2s,background .2s}
+.del:hover{color:#a1372b}
+.del.sure{color:#fff;background:#a1372b;padding:6px 10px}
 .empty{flex:1;text-align:center;color:#a39a91;font:italic 20px/1.4 "Cormorant Garamond",Georgia,serif;padding:18vh 20px;column-span:all}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,400;1,500&display=swap">
@@ -803,9 +809,15 @@ function footRadius(def) {
   if (def.flat) return def.R;
   const pts = def.parts[def.glass ? 0 : 0].pr.pts; let r = 0; for (const p of pts) if (p[1] < .012) r = Math.max(r, p[0] + p[2] / 2); return r || def.R * .6;
 }
+// a rebuild frees the old glass from the GPU: geometry, materials and their painted textures (shared light/shadow textures stay)
+function disposeTree(obj) {
+  const keep = new Set([contactTex, ...Object.values(causticCache)]);
+  obj.traverse(m => { if (m.geometry) m.geometry.dispose();
+    for (const mt of [].concat(m.material || [])) { for (const k in mt) { const t = mt[k]; if (t && t.isTexture && !keep.has(t)) t.dispose(); } mt.dispose(); } });
+}
 function buildObjects() {
-  for (const o of objs) { root.remove(o.group); if (o.staticMesh) root.remove(o.staticMesh); }
-  for (const s of shards) root.remove(s.mesh);
+  for (const o of objs) { root.remove(o.group); disposeTree(o.group); if (o.staticMesh) { root.remove(o.staticMesh); disposeTree(o.staticMesh); } }
+  for (const s of shards) { root.remove(s.mesh); if (s.mesh.geometry) s.mesh.geometry.dispose(); }
   objs = []; shards = []; statics = []; HF.h.fill(0); crumbs.reset();
   const tall = innerWidth / innerHeight < .9; layoutKey = tall ? 'tall' : 'wide';
   LAYOUTS[layoutKey].forEach(([kind, x, z, yaw = 0], idx) => {
@@ -1981,21 +1993,38 @@ function footprint(o, x, z) {
   const dx = Math.cos(L.yaw), dz = -Math.sin(L.yaw);
   return o.fp.map(([a, r]) => [x + dx * a, z + dz * a, r]);
 }
+// the height of the tallest ornament a held one overlaps at (x, z), or 0 when it's clear: held glass rises over it rather than through it
+function overHeight(o, x, z) { let h = 0; const A = footprint(o, x, z), ra = fpReach(o);
+  for (const n of objs) { if (n === o || n.broken || Math.hypot(n.x - x, n.z - z) > ra + fpReach(n)) continue;
+    const B = footprint(n, n.x, n.z); if (A.some(p => B.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < p[2] + q[2] - .001))) h = Math.max(h, n.H); }
+  return h; }
+// the nearest spot to (x, z) where an ornament can rest without touching another: where it's let go if that's free,
+// otherwise the closest gap, searched outward in small rings
+function freeSpot(o, x, z) {
+  const free = (x, z) => { const A = footprint(o, x, z), ra = fpReach(o);
+    return objs.every(n => n === o || n.broken || Math.hypot(n.x - x, n.z - z) > ra + fpReach(n) || footprint(n, n.x, n.z).every(q => A.every(p => Math.hypot(p[0] - q[0], p[1] - q[1]) > p[2] + q[2] + .002))); };
+  if (free(x, z)) return [x, z];
+  for (let r = .004; r < .4; r += .004) { const n = Math.max(12, Math.round(r * 300)); let best = null, bd = 1e9;
+    for (let i = 0; i < n; i++) { const a = i / n * TAU, px = clamp(x + Math.cos(a) * r, -1.3, 1.3), pz = clamp(z + Math.sin(a) * r, -1.2, 1.1);
+      if (free(px, pz)) { const d = Math.hypot(px - x, pz - z); if (d < bd) { bd = d; best = [px, pz]; } } }
+    if (best) return best; }
+  return [x, z];
+}
+// how far an ornament's footprint reaches from its centre, for a quick 'too far apart to touch' test
+const fpReach = o => o.fpR ??= Math.max(...footprint(o, 0, 0).map(([x, z, r]) => Math.hypot(x, z) + r));
 function moveDrag(x, y) {
   const g = groundAt(x, y); if (!g || !DRAG) return;
   let tx = clamp(g.x + DRAG.ox, -1.3, 1.3), tz = clamp(g.z + DRAG.oz, -1.2, 1.1);
-  if (DRAG.o) { const o = DRAG.o;
-    // glass doesn't pass through glass: each ornament is its true footprint (a slim capsule along a long one, a snug circle round a ball),
-    // so pieces only stop where they really touch, and slide along each other instead of hitting an invisible wall
-    for (let it = 0; it < 4; it++) for (const n of objs) { if (n === o || n.broken) continue;
-      const A = footprint(o, tx, tz), B = footprint(n, n.x, n.z); let best = 0, ux = 0, uz = 0;
-      for (const p of A) for (const q of B) { const vx = p[0] - q[0], vz = p[1] - q[1], d = Math.hypot(vx, vz), pen = p[2] + q[2] + .002 - d;
-        if (pen > best) { best = pen; if (d > 1e-6) { ux = vx / d; uz = vz / d; } else { const l = Math.hypot(tx - n.x, tz - n.z) || 1; ux = (tx - n.x) / l; uz = (tz - n.z) / l; } } }
-      if (best > 0) { tx += ux * best; tz += uz * best; } } }
+  // held glass follows the finger, floating over anything in the way; where it lands is settled when it's let go
   DRAG.tx = tx; DRAG.tz = tz;
 }
 function stepDrag(rdt) {
   for (const o of objs) {
+    if (o.dropping && o.dropTo) { const k = 1 - Math.exp(-rdt * 20), g = o.group, nx = lerp(g.position.x, o.dropTo[0], k), nz = lerp(g.position.z, o.dropTo[1], k), ov = overHeight(o, nx, nz);
+      if (ov && g.position.y < ov) { g.position.y = lerp(g.position.y, ov + .008, 1 - Math.exp(-rdt * 22)); o.dropV = 0; o.contact.position.y = .0004 - g.position.y; if (o.caustic) o.caustic.position.y = .0005 - g.position.y; continue; }
+      g.position.x = o.x = nx; g.position.z = o.z = nz;
+      if (Math.hypot(g.position.x - o.dropTo[0], g.position.z - o.dropTo[1]) < .001) { g.position.x = o.x = o.dropTo[0]; g.position.z = o.z = o.dropTo[1]; o.dropTo = null; }
+      const over = overHeight(o, g.position.x, g.position.z); if (over) { g.position.y = Math.max(g.position.y, over + .008); o.dropV = 0; } }
     if (o.dropping) { o.dropV -= 6 * rdt; o.group.position.y += o.dropV * rdt;
       if (o.group.position.y <= 0) { o.group.position.y = 0; o.dropping = false; o.lifted = false; o.wobV.x += rand(-1, 1) * .8; o.wobV.y += rand(-1, 1) * .8;
         play('glass_land', { gain: .22, rate: o.def.pitch * rand(.97, 1.03), pan: panX(o.x), verb: .4 });
@@ -2006,8 +2035,10 @@ function stepDrag(rdt) {
   if (!DRAG || rdt <= 0) return;
   const k = 1 - Math.exp(-rdt * 20);
   if (DRAG.o) { const o = DRAG.o, g = o.group;
-    const nx = lerp(g.position.x, DRAG.tx, k), nz = lerp(g.position.z, DRAG.tz, k), vx = (nx - g.position.x) / rdt, vz = (nz - g.position.z) / rdt;
-    g.position.x = o.x = nx; g.position.z = o.z = nz; g.position.y = lerp(g.position.y, o.def.flat ? .012 : .022, 1 - Math.exp(-rdt * 12));
+    let nx = lerp(g.position.x, DRAG.tx, k), nz = lerp(g.position.z, DRAG.tz, k); const over = overHeight(o, nx, nz);
+    if (over && g.position.y < over) { nx = g.position.x; nz = g.position.z; }   // lift clear first, then glide over
+    const vx = (nx - g.position.x) / rdt, vz = (nz - g.position.z) / rdt;
+    g.position.x = o.x = nx; g.position.z = o.z = nz; g.position.y = lerp(g.position.y, over ? over + .008 : o.def.flat ? .012 : .022, 1 - Math.exp(-rdt * (over ? 22 : 12)));
     // it sways against the motion, like something held lightly
     o.wobV.x -= vx * rdt * 900; o.wobV.y -= vz * rdt * 900; o.wob.x = clamp(o.wob.x, -3, 3); o.wob.y = clamp(o.wob.y, -3, 3);
   } else { const s = DRAG.s, m = s.mesh;
@@ -2020,7 +2051,7 @@ function stepDrag(rdt) {
 }
 function endDrag() {
   if (!DRAG) return; const d = DRAG; DRAG = null; cv.style.cursor = WIN.mode ? 'grab' : '';
-  if (d.o) { d.o.dropping = true; d.o.dropV = 0; }
+  if (d.o) { d.o.dropping = true; d.o.dropV = 0; d.o.dropTo = freeSpot(d.o, d.o.group.position.x, d.o.group.position.z); }
   else { const s = d.s; s.drag = false; if (d.v.length() > 1.6) d.v.setLength(1.6); s.v.copy(d.v); s.w.set(rand(-4, 4), rand(-4, 4), rand(-4, 4)); s.calmT = 0; s.age = 0; s.bounces = 0; }
 }
 
@@ -2157,11 +2188,14 @@ shotPost.addEventListener('click', async () => {
   shotPost.disabled = true; shotMsg.textContent = '';
   try {
     const r = await fetch(GALLERY + '/posts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: shotName.value, image: SHOT.data, w: SHOT.w, h: SHOT.h }) });
-    const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not share');
-    sheet.classList.remove('open'); play('glass_land', { gain: .08, rate: 1.9, verb: 1 }); openGallery('new', d.id);
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Could not share just now. Try again in a moment.');
+    if (d.token) MINE.set(d.id, d.token); sheet.classList.remove('open'); play('glass_land', { gain: .08, rate: 1.9, verb: 1 }); openGallery('new', d.id);
   } catch (e) { shotMsg.textContent = e.message && e.message.length < 80 && !/fetch|network/i.test(e.message) ? e.message : 'Could not reach the gallery. Try again in a moment.'; shotPost.disabled = false; }
 });
-const GAL = { sort: 'new', next: 0, loading: false, mine: null, items: [], admin: (() => { try { return new URLSearchParams(location.search).get('admin') || ''; } catch (e) { return ''; } })() };
+const GAL = { sort: 'new', next: 0, loading: false, mine: null, items: [] };
+// windows you shared from this browser: each keeps a private token from the gallery, so you (and only you) can take it down
+const MINE = { get: () => { try { return JSON.parse(localStorage.getItem('orn-mine') || '{}'); } catch (e) { return {}; } },
+  set(id, tok) { try { const m = this.get(); if (tok) m[id] = tok; else delete m[id]; localStorage.setItem('orn-mine', JSON.stringify(m)); } catch (e) {} } };
 const starSvg = '<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/></svg>';
 function postEl(p) {
   const el = document.createElement('figure'); el.className = 'post' + (p.id === GAL.mine ? ' mine' : '');
@@ -2170,30 +2204,41 @@ function postEl(p) {
   const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = p.name;
   const hb = document.createElement('button'); hb.className = 'heart'; hb.setAttribute('aria-pressed', !!p.liked); hb.setAttribute('aria-label', 'Star ' + p.name); hb.innerHTML = starSvg + '<span></span>'; hb.lastChild.textContent = p.likes;
   hb.addEventListener('click', async () => {
+    if (hb.busy) return; hb.busy = true;
     const want = hb.getAttribute('aria-pressed') !== 'true', n = +hb.lastChild.textContent;
     hb.setAttribute('aria-pressed', want); hb.lastChild.textContent = Math.max(0, n + (want ? 1 : -1)); if (want) { hb.classList.remove('pop'); void hb.offsetWidth; hb.classList.add('pop'); }
     try { const r = await fetch(GALLERY + '/posts/' + p.id + '/like', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device, like: want }) }); const d = await r.json();
-      if (r.ok) { hb.setAttribute('aria-pressed', d.liked); hb.lastChild.textContent = d.likes; } else throw 0; } catch (e) { hb.setAttribute('aria-pressed', !want); hb.lastChild.textContent = n; }
+      if (r.ok) { hb.setAttribute('aria-pressed', d.liked); hb.lastChild.textContent = d.likes; } else throw 0; } catch (e) { hb.setAttribute('aria-pressed', !want); hb.lastChild.textContent = n; } hb.busy = false;
   });
   meta.append(nm, hb);
-  if (GAL.admin) { const del = document.createElement('button'); del.className = 'del'; del.textContent = 'Remove';
-    del.addEventListener('click', async () => { if (!confirm('Remove “' + p.name + '” for everyone?')) return; const r = await fetch(GALLERY + '/posts/' + p.id, { method: 'DELETE', headers: { 'x-admin-key': GAL.admin } }); if (r.ok) { GAL.items = GAL.items.filter(it => it.el !== el); layoutGrid(); } else alert('Not allowed'); });
+  const tok = MINE.get()[p.id];
+  if (tok) { const del = document.createElement('button'); del.className = 'del'; del.textContent = 'Remove'; del.setAttribute('aria-label', 'Remove ' + p.name + ' from the gallery'); let t;
+    // two taps: the first asks, the second removes
+    del.addEventListener('click', async () => {
+      if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = 'Remove?'; clearTimeout(t); t = setTimeout(() => { del.classList.remove('sure'); del.textContent = 'Remove'; }, 4000); return; }
+      clearTimeout(t); del.disabled = true;
+      try { const r = await fetch(GALLERY + '/posts/' + p.id, { method: 'DELETE', headers: { 'x-owner-token': tok } }); if (!r.ok && r.status !== 404) throw 0;
+        MINE.set(p.id); GAL.items = GAL.items.filter(it => it.el !== el); if (GAL.next) GAL.next = Math.max(0, GAL.next - 1); layoutGrid();
+        if (!GAL.items.length) galGrid.innerHTML = '<p class="empty">No windows yet. Make the first.</p>';
+      } catch (e) { del.disabled = false; del.classList.remove('sure'); del.textContent = 'Try again'; } });
     meta.append(del); }
   el.append(img, meta); return el;
 }
 async function loadMore() {
-  if (GAL.loading || GAL.next == null) return; GAL.loading = true;
-  try { const r = await fetch(`${GALLERY}/posts?sort=${GAL.sort}&offset=${GAL.next}&device=${device}`), d = await r.json(), sort = GAL.sort;
+  if (GAL.loading || GAL.next == null || !gal.classList.contains('open')) return; GAL.loading = true; let failed = false;
+  try { const r = await fetch(`${GALLERY}/posts?sort=${GAL.sort}&offset=${GAL.next}&device=${device}`), d = await r.json(), sort = GAL.sort; if (!r.ok) throw 0;
     if (sort !== GAL.sort) return; for (const p of d.posts) GAL.items.push({ el: postEl(p), r: p.h / Math.max(1, p.w) }); layoutGrid(); GAL.next = d.next; galGrid.style.minHeight = '';
     if (!GAL.items.length) galGrid.innerHTML = '<p class="empty">No windows yet. Make the first.</p>';
-  } catch (e) { if (!GAL.items.length) galGrid.innerHTML = '<p class="empty">The gallery is out of reach just now.</p>'; GAL.next = null; }
-  finally { GAL.loading = false; if (GAL.next != null && gal.scrollHeight - gal.scrollTop - gal.clientHeight < 900) loadMore(); }
+  } catch (e) { failed = true; if (!GAL.items.length) { galGrid.innerHTML = '<p class="empty">The gallery is out of reach just now.</p>'; GAL.next = null; } }
+  // keep filling the screen while the gallery is open; a failed page is retried on the next scroll, not straight away
+  finally { GAL.loading = false; if (!failed && GAL.next != null && gal.classList.contains('open') && gal.scrollHeight - gal.scrollTop - gal.clientHeight < 900) loadMore(); }
 }
 // masonry: each card goes into the shortest column, so cards sit snugly under one another; the columns stay centred
 function layoutGrid() {
   const avail = galGrid.clientWidth - parseFloat(getComputedStyle(galGrid).paddingLeft) - parseFloat(getComputedStyle(galGrid).paddingRight), gap = 14;
   const min = innerWidth < 760 ? 150 : 220, max = innerWidth < 760 ? 260 : 280;
   const n = Math.max(1, Math.min(4, GAL.items.length, Math.floor((avail + gap) / (min + gap)))), cw = Math.min(max, (avail - gap * (n - 1)) / n);
+  for (const it of GAL.items) if (it.el.isConnected) it.el.classList.add('seen');   // cards already shown don't fade in again
   galGrid.innerHTML = ''; const cols = [], hs = [];
   for (let i = 0; i < n; i++) { const c = document.createElement('div'); c.className = 'col'; c.style.width = cw + 'px'; galGrid.append(c); cols.push(c); hs.push(0); }
   for (const it of GAL.items) { let j = 0; for (let i = 1; i < n; i++) if (hs[i] < hs[j] - 1) j = i; cols[j].append(it.el); hs[j] += cw * it.r + 58 + 16; }
@@ -2210,7 +2255,7 @@ $('galTop').addEventListener('click', () => { audioInit(); openGallery(); });
 $('galClose').addEventListener('click', () => gal.classList.remove('open'));
 $('sortNew').addEventListener('click', () => { menuOpen(false); if (GAL.sort !== 'new') setSort('new'); filtBtn.focus(); }); $('sortTop').addEventListener('click', () => { menuOpen(false); if (GAL.sort !== 'top') setSort('top'); filtBtn.focus(); });
 gal.addEventListener('scroll', () => { if (gal.scrollHeight - gal.scrollTop - gal.clientHeight < 900) loadMore(); }, { passive: true });
-addEventListener('keydown', e => { if (e.key !== 'Escape' || !gal.classList.contains('open') || sheet.classList.contains('open')) return; if (filtMenu.classList.contains('open')) { menuOpen(false); filtBtn.focus(); } else gal.classList.remove('open'); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && sheet.classList.contains('open')) { sheet.classList.remove('open'); return; } if (e.key !== 'Escape' || !gal.classList.contains('open') || sheet.classList.contains('open')) return; if (filtMenu.classList.contains('open')) { menuOpen(false); filtBtn.focus(); } else gal.classList.remove('open'); });
 buildObjects();
 requestAnimationFrame(frame);
 requestAnimationFrame(() => document.getElementById('veil').classList.add('gone'));
