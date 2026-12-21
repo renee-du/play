@@ -1826,7 +1826,11 @@ const _sp = new THREE.Vector3();
 function sp(x, y) { camRight(); _sp.copy(_right).multiplyScalar(x); _sp.y = y + wob.position.y + spinner.position.y; _sp.project(camera); return { x: (_sp.x * .5 + .5) * innerWidth, y: (-_sp.y * .5 + .5) * innerHeight }; }
 function fitDist(h, w) { const t = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); return Math.max(h / (2 * t), w / (2 * t * camera.aspect)) * 1.12; }
 function maxR() { let m = 0; for (let i = 0; i < N; i++) m = Math.max(m, pot.R[i]); return m; }
-function frame(ty, h, w, pitch, yaw = 0, k = 1) { rig.ty = ty; rig.dist = fitDist(h, w) * k; rig.pitch = pitch; rig.yaw = yaw; }
+function frame(ty, h, w, pitch, yaw = 0, k = 1) { rig.ty = ty; lastFit = [h, w, k]; rig.dist = fitDist(h, w) * k; rig.pitch = pitch; rig.yaw = yaw; }
+// the fit depends on the window's shape: refit the distance when it changes, so a rotated
+// phone or a resized window never leaves the pot cropped by the old aspect
+let lastFit = null;
+addEventListener('resize', () => { if (lastFit) rig.dist = fitDist(lastFit[0], lastFit[1]) * lastFit[2]; });
 /* the u on the pot's surface that currently faces the camera */
 function frontU() { const yaw = Math.atan2(camera.position.x, camera.position.z); return (((yaw - spinner.rotation.y) / TAU) % 1 + 1) % 1; }
 
@@ -2690,7 +2694,9 @@ async function unpackModel(j) {
 
 /* ---------- saving ---------- */
 async function addToShelf() {
-  if (!SHF.ready || !SHF.assets || SHF.saving || SHF.shelvedPot) { if (SHF.shelvedPot) openShelf(); return; }
+  if (SHF.saving) return;
+  if (SHF.shelvedPot) { openShelf(); return; }
+  if (!SHF.assets) { shelfFail(); return; }
   SHF.saving = true; const btn = $('#board'), lab = btn.querySelector('span'); btn.classList.add('busy'); if (lab) lab.textContent = 'Adding…';
   try {
     const cap = await capturePot();
@@ -2706,8 +2712,15 @@ async function addToShelf() {
     btn.classList.remove('busy'); btn.classList.add('on'); if (lab) lab.textContent = 'Added to Shelf';
     openShelf();
   } catch (e) {
-    console.warn('shelf', e); btn.classList.remove('on', 'busy'); if (lab) lab.textContent = 'Add to Shelf';
+    console.warn('shelf', e); btn.classList.remove('on', 'busy'); shelfFail();
   } finally { SHF.saving = false; }
+}
+// say so when the shelf can't take the piece, then offer the button again
+let failT = 0;
+function shelfFail() {
+  const lab = $('#board span'); if (!lab) return;
+  lab.textContent = 'Couldn\u2019t reach the shelf'; clearTimeout(failT);
+  failT = setTimeout(() => { if (!SHF.shelvedPot && !SHF.saving) lab.textContent = 'Add to Shelf'; }, 2600);
 }
 
 /* ---------- the shelf view ---------- */
@@ -2795,7 +2808,7 @@ for (const b of shMenu.querySelectorAll('[data-sort]')) b.onclick = () => {
   shRows.scrollTop = 0; renderShelf();
 };
 shelfEl.addEventListener('click', e => { if (!shMenu.contains(e.target)) { shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false); } });
-addEventListener('keydown', e => { if (e.key === 'Escape' && SHF.open) { view.pid ? closePiece() : closeShelf(); } });
+addEventListener('keydown', e => { if (e.key !== 'Escape' || !SHF.open) return; if (shMenu.classList.contains('open')) { shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false); return; } view.pid ? closePiece() : closeShelf(); });
 
 /* ---------- turning a piece by hand ----------
    The piece is rebuilt in 3D and drawn by the game's own renderer, material
