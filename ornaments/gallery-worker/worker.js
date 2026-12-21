@@ -21,15 +21,17 @@ export default {
 async function hash(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join(''); }
 const cleanName = s => String(s || '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
 // names stay kind (the same check the page makes): common obscenities and slurs, caught through spacing, symbols, repeated letters and number-for-letter swaps
-const BAD_STEM = ['fuck', 'fuk', 'fck', 'shit', 'cunt', 'bitch', 'bastard', 'nigg', 'niga', 'fagg', 'whore', 'slut', 'fvck', 'phuck', 'porn', 'pussy', 'penis', 'vagina', 'dildo', 'wank', 'jizz', 'retard', 'nazi', 'hitler', 'molest', 'pedophil', 'paedo', 'boob', 'tranny', 'motherf', 'asshole', 'arsehole', 'dickhead', 'bollock', 'blowjob', 'handjob', 'killyourself'];
-const BAD_WORD = ['ass', 'arse', 'dick', 'cock', 'piss', 'twat', 'fag', 'tit', 'tits', 'cum', 'kike', 'spic', 'chink', 'dyke', 'gook', 'coon', 'wop', 'sex', 'sexy', 'nude', 'nudes', 'anal', 'kys', 'rape', 'raped', 'rapist', 'raping'];
+const BAD_STEM = ['fuck', 'fuk', 'fck', 'shit', 'cunt', 'bitch', 'bastard', 'nigg', 'niga', 'fagg', 'whore', 'slut', 'fvck', 'phuck', 'porn', 'penis', 'vagina', 'dildo', 'jizz', 'retard', 'nazi', 'hitler', 'molest', 'pedophil', 'paedo', 'boob', 'tranny', 'motherf', 'asshole', 'arsehole', 'dickhead', 'bollock', 'blowjob', 'handjob', 'killyourself'];
+const BAD_WORD = ['pussy', 'pussies', 'wank', 'wanker', 'wanking', 'ass', 'arse', 'dick', 'cock', 'piss', 'twat', 'fag', 'tit', 'tits', 'cum', 'kike', 'spic', 'chink', 'dyke', 'gook', 'coon', 'wop', 'sex', 'sexy', 'nude', 'nudes', 'anal', 'kys', 'rape', 'raped', 'rapist', 'raping'];
 function badName(s) {
   const low = String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[0@4]/g, m => ({ '0': 'o', '@': 'a', '4': 'a' })[m]).replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[5$]/g, 's').replace(/7/g, 't').replace(/\+/g, 't');
-  const squash = t => t.replace(/(.)\1+/g, '$1');
-  const joined = squash(low.replace(/[^a-z]/g, ''));
-  if (/kkk/.test(low.replace(/[^a-z]/g, '')) || BAD_STEM.some(w => joined.includes(squash(w)))) return true;
-  const words = low.split(/[^a-z]+/).filter(Boolean).map(squash);
-  return words.some(w => BAD_WORD.some(b => w === squash(b) || w === squash(b) + 's'));
+  // a word list pattern that also catches stretched letters ("fuuuck"); a doubled letter in it must stay doubled, so "nigg" never matches "night"
+  const rx = w => w.replace(/(.)\1*/g, m => m.slice(1) + m[0] + '+');
+  // words, with spelled-out letters ("f u c k", "s.h.i.t") joined back up; separate words are never run together, so "wish it" is fine
+  const toks = []; let run = '';
+  for (const t of low.split(/[^a-z]+/).filter(Boolean)) { if (t.length === 1) run += t; else { if (run) toks.push(run); run = ''; toks.push(t); } }
+  if (run) toks.push(run);
+  return toks.some(t => /k{3}/.test(t) || BAD_STEM.some(w => new RegExp(rx(w)).test(t)) || BAD_WORD.some(w => new RegExp('^' + rx(w) + 's*$').test(t)));
 }
 const okDevice = d => typeof d === 'string' && /^[a-z0-9-]{16,64}$/i.test(d);
 
