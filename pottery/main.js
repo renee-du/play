@@ -64,7 +64,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
 /* adaptive resolution: if a device can't keep up, render fewer pixels rather than drop frames
    (?hq pins full resolution) */
-const Q = { dpr: DPR, min: Math.min(1, DPR), adapt: !/[?&]hq/.test(location.search), t: 0, n: 0, slow: 0, warm: 3 };
+const Q = { dpr: DPR, min: Math.min(1, DPR), adapt: !/[?&]hq/.test(location.search), t: 0, n: 0, slow: 0, warm: 3, msaa: true };
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.shadowMap.enabled = true;
@@ -127,12 +127,23 @@ function resize() {
 addEventListener('resize', resize);
 function qualityTick(raw) {
   if (!Q.adapt || document.hidden || raw > .5) return;
-  Q.t += raw; Q.n++; if (Q.t < 1.2) return;
-  const ms = Q.t / Q.n * 1000; Q.t = Q.n = 0;
+  // judge by how many frames were slow, not the average, so one hitch (a shader compiling,
+  // a texture upload) never costs resolution for the rest of the visit
+  Q.t += raw; Q.n++; if (raw > .024) Q.slowN = (Q.slowN || 0) + 1;
+  if (Q.t < 1.2) return;
+  const frac = (Q.slowN || 0) / Q.n; Q.t = Q.n = Q.slowN = 0;
   if (Q.warm > 0) { Q.warm--; return; }
-  Q.slow = ms > 22 ? Q.slow + 1 : 0;
-  if (Q.slow >= 2 && Q.dpr > Q.min) { Q.slow = 0; Q.dpr = Math.max(Q.min, +(Q.dpr - .25).toFixed(2)); renderer.setPixelRatio(Q.dpr); composer.setPixelRatio(Q.dpr); resize(); }
+  Q.slow = frac > .5 ? Q.slow + 1 : 0;
+  Q.fast = frac < .08 ? (Q.fast || 0) + 1 : 0;
+  if (Q.slow >= 2) {
+    Q.slow = 0; Q.fast = 0;
+    // first drop the 4x multisampling (at phone pixel densities it is nearly invisible and very
+    // costly), and only then render fewer pixels
+    if (Q.msaa) { Q.msaa = false; for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.samples = 0; rt.dispose(); } }
+    else if (Q.dpr > Q.min) setDpr(Q.dpr - .25);
+  } else if (Q.fast >= 4 && Q.dpr < DPR) { Q.fast = 0; setDpr(Q.dpr + .25); }   // things calmed down: sharpen back up
 }
+function setDpr(d) { Q.dpr = Math.min(DPR, Math.max(Q.min, +d.toFixed(2))); renderer.setPixelRatio(Q.dpr); composer.setPixelRatio(Q.dpr); resize(); }
 
 /* environment: a lived-in room — warm walls, a daylight window to one side,
    a lamp, a pale floor — so glazes reflect a real room, not a light box */
@@ -861,13 +872,15 @@ const fireLight2 = new THREE.PointLight(0xff5a10, 0, 12, 1.4); fireLight2.positi
    noise, so it licks, splits and tears at the tip. White-yellow where it is
    hottest at the base, cooling through orange to a dull red at the ragged top */
 const flameMat = new THREE.ShaderMaterial({
+  // phones: one octave less of flame noise (the finest, barely visible at that size)
+  defines: { OCT: matchMedia('(pointer: coarse)').matches ? 4 : 5 },
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   uniforms: { time: { value: 0 }, amt: { value: 0 }, seed: { value: 0 }, life: { value: 1 } },
   vertexShader: `attribute float fs; varying vec2 vUv; varying float vFs; void main(){ vUv = uv; vFs = fs; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
   fragmentShader: `uniform float time, amt, seed, life; varying vec2 vUv; varying float vFs;
     float h(vec2 p){ p = fract(p*vec2(.1031,.103)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x); }
     float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
-    float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*n(p); p*=2.07; a*=.5; } return s; }
+    float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<OCT;i++){ s+=a*n(p); p*=2.07; a*=.5; } return s; }
     void main(){
       vec2 uv = vUv; float y = uv.y, T = time + seed*13.;
       float sway = (n(vec2(T*1.1, seed*7.)) - .5)*.25*y*y;
@@ -2380,7 +2393,7 @@ function fireStep(dt) {
   // the glaze melts and runs while the pot is red hot
   look.fired = smooth(1.4, 4.2, t);
   if (t > 1.6 && t < 4.6) { if (frameN % 2 === 0) { melt(dt * 1.2, .15); spreadRows(.22); } flowStep(dt, 10, .4); }
-  if (frameN % 2 === 0 || look.fired < 1) texDirty = true;
+  if (frameN % 3 === 0) texDirty = true;   // the melt changes slowly: ~20 redraws a second is plenty
   potMat.emissive.copy(blackbody(950 + 250 * glowK)).multiplyScalar(glowK * .55);
   embers.material.uniforms.heat.value = amt;
   // smoke as the flames die down
@@ -2546,11 +2559,15 @@ function update(dt) {
 resize();
 setStage('throw');
 Object.assign(rig.c, { ty: rig.ty + .6, dist: rig.dist * 1.25, yaw: rig.yaw - .3, pitch: rig.pitch + .1 });
-renderer.compile(scene, camera);
+// compile the fire's shaders now, not in the first frame of the fire (a visible hitch on phones)
+// (render one real frame through the post chain while the veil still covers the screen: the
+// shaders must be built for the offscreen target the game actually draws into)
+{ const warm = [...flames, ...fireShells, coals, embers, smokeP[0].m], was = warm.map(o => o.visible);
+  warm.forEach(o => o.visible = true); renderer.compile(scene, camera); composer.render(); warm.forEach((o, i) => o.visible = was[i]); }
 requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); setVeil(0, 1.8); });
 // test hook: advance game time without waiting for frames
 window.__clay = {
-  rig, camera, surfData, tot, SW, SH, rebuild() { geoDirty = true; texDirty = true; updatePotGeometry(); computeRowGeom(); frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .46, 0); }, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
+  rig, camera, renderer, surfData, tot, SW, SH, Q, setDpr, qualityTick, rebuild() { geoDirty = true; texDirty = true; updatePotGeometry(); computeRowGeom(); frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .46, 0); }, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
   jump(to = 'glaze', H = 2.6, bulge = .45) {
     setStage('throw'); tweens.length = 0;
     pot.H = H; pot.T = .2; pot.F = .3; pot.open = 1; pot.dome = .3; pot.wob = 0; pot.irr = .08; pot.lump = 0; pot.rimWave = .35; pot.depth = pot.H - pot.F;
