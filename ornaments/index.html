@@ -25,6 +25,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .dock button:not(.hide){animation:rise .6s ease both}
 .dock .pillb{height:44px;padding:0 18px 0 15px;border-radius:999px;font:500 14px/1 system-ui,-apple-system,sans-serif;white-space:nowrap}
 .dock .iconb{width:44px;height:44px;border-radius:50%;color:#7d746b}
+.dock.topleft{left:calc(env(safe-area-inset-left,0px) + 14px);top:calc(env(safe-area-inset-top,0px) + 14px);bottom:auto;transform:none}
+.dock.topleft .pillb{height:38px;padding:0 14px 0 11px;gap:7px;font-size:13px;background:var(--wash);color:var(--icon-hi);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;transition:color .2s,background .2s}
+.dock.topleft .pillb:hover{color:var(--icon-hi);background:#f4f2ef;transform:none}
+.dock.topleft svg{width:18px;height:18px}
 .dock svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .flash{position:fixed;inset:0;z-index:3;background:#fff;opacity:0;pointer-events:none}
 .flash.go{animation:flash .7s ease-out}
@@ -92,8 +96,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 <div class="tools">
   <button id="sound" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   <button id="window" class="hide" aria-label="Make a window from the pieces" title="Make a window"><svg viewBox="0 0 24 24"><path d="M6.5 20.5V10a5.5 5.5 0 0 1 11 0v10.5z"/><path d="M12 4.6v15.9M6.5 13.5h11"/></svg></button>
-  <button id="galTop" aria-label="View the gallery" title="View Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg></button>
   <button id="reset" aria-label="Restart" title="Restart"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
+</div>
+<div class="dock topleft">
+  <button id="galTop" class="pillb" aria-label="View the gallery" title="View Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg>View Gallery</button>
 </div>
 <div class="dock">
   <button id="photo" class="pillb hide" aria-label="Save a picture of the window" title="Save a picture"><svg viewBox="0 0 24 24"><path d="M12 4.5V15M7.5 10.5L12 15l4.5-4.5"/><path d="M5.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-4"/></svg>Save</button>
@@ -514,7 +520,7 @@ function makeKinds() {
       parts.push(tube([[-.0026, cy + .0094, 0], [-.0048, cy + .0175, 0], [.0048, cy + .0175, 0], [.0026, cy + .0094, 0]], .0011, { mats: CM, uvO: cyl, uvI: cyl, nu: 24, nv: 8, whole: true, xf: capLay(disc ? 0 : Math.PI / 2) }));
     }
     const R = disc ? rmax + .012 : Math.max(rmax, (top + .012) / 2 + Math.abs(top / 2 - yc) * .5);
-    return { parts, mats, glass: true, orn: true, tint: o.tint, R, H: rest * 2, footR: rmax * (disc ? .8 : .42), rmax, pal: o.pal, edgeCol: o.pal[2], pitch: o.pitch };
+    return { parts, mats, glass: true, orn: true, tint: o.tint, R, lay: disc ? { disc: true, r: rmax + .004 } : { yaw, yc, top, prof, k: 1 + Math.max(0, ribA, o.bulge || 0) }, H: rest * 2, footR: rmax * (disc ? .8 : .42), rmax, pal: o.pal, edgeCol: o.pal[2], pitch: o.pitch };
   };
   // maps: the colour of the glass (white is the tint itself) and, in the second canvas, how dense it is
   const fill = (g, col) => { g.fillStyle = col; g.fillRect(0, 0, g.canvas.width, g.canvas.height); };
@@ -547,8 +553,20 @@ function makeKinds() {
   K.finialTeal = ornament({ prof: [[.0006, 0], [.0035, .018], [.0085, .046], [.015, .074], [.0215, .097], [.0245, .11], [.0238, .121], [.0185, .131], [.0105, .138], [.0064, .1415], [.0062, .146]], tint: '#2b8fa3', pal: ['#3aa3b6', '#13596a', '#c4ecf3', '#76c6d4'], pitch: 1.18,
     mat: H => glass('#2b8fa3', .74, .98, glassMaps(256, 512, frost(1800, .0, .42)), { metal: .55, rough: .06 }) });
   // a slender icicle of sea-green glass
-  K.icicle = ornament({ prof: [[.0006, 0], [.003, .025], [.0072, .06], [.0122, .098], [.0158, .124], [.0162, .133], [.0128, .144], [.0076, .151], [.0058, .1535], [.0056, .158]], tint: '#1fa38c', pal: ['#2bb59c', '#0d6152', '#c2f0e6', '#6fd2bf'], pitch: 1.3, t: .0014,
-    mat: () => glass('#1fa38c', .7, .98, null, { metal: .5, rough: .04 }) });
+  // a sea-green icicle with eight flutes twisting down its length: deep sea green at the cap, thinning to pale aqua and a frosted tip, silver glitter on every ridge
+  { const H = .158, TW = 2 * Math.PI * 8 / H * .55;
+    K.icicle = ornament({ prof: [[.0006, 0], [.003, .025], [.0072, .06], [.0122, .098], [.0158, .124], [.0162, .133], [.0128, .144], [.0076, .151], [.0058, .1535], [.0056, .158]], tint: '#1fa38c', pal: ['#2bb59c', '#0d6152', '#c2f0e6', '#6fd2bf'], pitch: 1.3, t: .0014, th0: 0, nu: 128, nv: 120, bulge: .12,
+      fx: (th, y, r) => r * .12 * Math.cos(8 * th + y * TW) * smooth01(y / .02) * smooth01((.15 - y) / .008),
+      mat: () => { const g = glass('#ffffff', .78, .98, glassMaps(256, 1024, (c, d, w, h) => {
+        const ci = c.getImageData(0, 0, w, h), di = d.getImageData(0, 0, w, h), deep = [20, 128, 110], pale = [150, 222, 210];
+        for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) { const th = (px + .5) / w * Math.PI, y = (1 - (py + .5) / h) * H, k = (py * w + px) * 4;
+          const along = smooth01(y / H * 1.15), ridge = Math.pow(Math.max(0, Math.cos(8 * th + y * TW)), 10), frost = 1 - smooth01((y - .012) / .03);
+          let cr = lerp(pale[0], deep[0], along), cg = lerp(pale[1], deep[1], along), cb = lerp(pale[2], deep[2], along), den = 0;
+          if (ridge > .35 && Math.random() < .55) { const v = 205 + Math.random() * 50; cr = cg = cb = v; den = 200; }   // silver glitter along the ridge
+          cr = lerp(cr, 238, frost * .85); cg = lerp(cg, 246, frost * .85); cb = lerp(cb, 244, frost * .85); den = Math.max(den, 170 * frost);
+          ci.data[k] = cr; ci.data[k + 1] = cg; ci.data[k + 2] = cb; di.data[k] = di.data[k + 1] = di.data[k + 2] = den; }
+        c.putImageData(ci, 0, 0); d.putImageData(di, 0, 0);
+      }), { metal: .45, rough: .05 }); g.userData.tint = '#1fa38c'; return g; } }); }
   // a pale aqua onion, iridescent, with a little point at the bottom
   K.onionAqua = ornament({ prof: [[.0006, 0], [.0022, .003], [.006, .0075], [.016, .014], [.027, .022], [.0335, .031], [.0335, .039], [.027, .048], [.016, .057], [.0095, .064], [.0062, .0685], [.006, .072]], tint: '#9fd3da', pal: ['#b7e1e6', '#5e9ea7', '#f0fbfc', '#8fcbd3'], pitch: 1.2,
     mat: () => glass('#a9d8de', .3, .92, null, { iri: .9 }) });
@@ -624,8 +642,9 @@ function makeKinds() {
   const GOLDS = ['#d8b45a', '#c99a3a', '#f1d98c', '#a87c2a'], SILVERS = ['#e9e9e6', '#c9cbc9', '#ffffff', '#a9aca9'];
   K.mauveGlitter = ornament({ prof: ballProf(.04), tint: '#a68c87', pal: ['#b39a94', '#7a625d', '#ecd9a6', '#d6c3be'], pitch: 1.06,
     mat: () => { const g = glass('#ffffff', .9, .98, glassMaps(1024, 512, drips(GOLDS, SILVERS, '#a68c87')), { rough: .42 }); g.userData.tint = '#a68c87'; return g; } });
-  K.frostGlitter = ornament({ prof: ballProf(.039), tint: '#e4e4e1', pal: ['#f1f1ee', '#bdbdb9', '#e2c983', '#d6d6d2'], pitch: 1.08, capCol: '#c8cbd0',
-    mat: () => { const g = glass('#ffffff', .82, .97, glassMaps(1024, 512, drips(GOLDS, SILVERS, '#e6e6e3')), { rough: .38 }); g.userData.tint = '#ddd9cf'; return g; } });
+  // satin gold with a soft metallic sheen; on gold the flames are deep bronze and bright silver, so they still read
+  K.frostGlitter = ornament({ prof: ballProf(.039), tint: '#c9a45a', pal: ['#d6b46a', '#8a6326', '#f6e7bf', '#b8913f'], pitch: 1.08,
+    mat: () => { const g = glass('#ffffff', .9, .98, glassMaps(1024, 512, drips(['#5e3d14', '#7a521f', '#4a2f0e', '#946631'], ['#fbfaf6', '#ffffff', '#ece8de', '#d9d4c8'], '#c9a458')), { metal: .5, rough: .32 }); g.userData.tint = '#c9a45a'; return g; } });
   // clear glass twisted as it was pulled, a milk-white cane wound in the groove
   { const TW = 520, L = .165;
     K.twistIcicle = ornament({ prof: [[.0006, 0], [.0028, .02], [.0062, .055], [.0098, .095], [.0125, .128], [.0128, .14], [.0098, .151], [.0058, .158], [.0042, .161], [.0038, .165]], tint: '#e9eeec', pal: ['#f4f7f6', '#c3ccc8', '#ffffff', '#dfe6e3'], pitch: 1.32, t: .0016, cap: 'loop', loopR: .0075, nv: 140, nu: 96, th0: 0, bulge: .2,
@@ -682,25 +701,46 @@ function makeKinds() {
           ci.data[k] = cr; ci.data[k + 1] = cg; ci.data[k + 2] = cb; di.data[k] = di.data[k + 1] = di.data[k + 2] = den; }
         c.putImageData(ci, 0, 0); d.putImageData(di, 0, 0);
       }), { iri: .25 }); g.userData.tint = '#d8303a'; return g; } }); }
+  // a long violet drop, twisted: glossy deep-violet bands between raised bands of purple glitter
+  { const H = .157, TW = 6 * Math.PI / H;
+    K.purpleSwirl = ornament({ prof: [[.0006, 0], [.003, .02], [.008, .045], [.016, .07], [.026, .09], [.034, .105], [.036, .115], [.032, .13], [.022, .142], [.012, .149], [.0068, .153], [.0066, .157]], tint: '#4c3a86', pal: ['#6a5a9e', '#2e2458', '#c6b8de', '#8a78b4'], pitch: 1.12, th0: 0, nu: 168, nv: 90,
+      fx: (th, y, r) => r * .07 * Math.cos(6 * th + y * TW) * smooth01(y / .03) * smooth01((.15 - y) / .01),
+      mat: () => { const g = glass('#ffffff', .92, .98, glassMaps(512, 1024, (c, d, w, h) => {
+        const ci = c.getImageData(0, 0, w, h), di = d.getImageData(0, 0, w, h);
+        for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) { const th = (px + .5) / w * Math.PI, y = (1 - (py + .5) / h) * H, cs = Math.cos(6 * th + y * TW), k = (py * w + px) * 4;
+          const gl = smooth01((cs + .08) / .16), sp = Math.random(), sv = sp < .5 ? 0 : sp < .8 ? 1 : 2;     // glitter: three sizes of sparkle
+          const gc = [[108, 82, 150], [146, 120, 184], [190, 172, 214]][sv], bc = [52, 36, 100];   // a soft, dusky violet rather than a vivid one
+          ci.data[k] = lerp(bc[0], gc[0], gl); ci.data[k + 1] = lerp(bc[1], gc[1], gl); ci.data[k + 2] = lerp(bc[2], gc[2], gl); di.data[k] = di.data[k + 1] = di.data[k + 2] = 200 * gl; }
+        c.putImageData(ci, 0, 0); d.putImageData(di, 0, 0);
+      }), { metal: .45, rough: .05 }); g.userData.tint = '#5c4a96'; return g; } }); }
+  // a pale pink satin bauble, ribbed, with fine lines of pink glitter down each groove, under a silver cap
+  K.pinkRib = ornament({ prof: ballProf(.039), ribs: [18, .028], tint: '#e8a3b6', pal: ['#eeb3c3', '#b9627c', '#fbe3ea', '#d98aa1'], pitch: 1.1, capCol: '#c9ccd1', th0: 0, nu: 180,
+    mat: () => { const g = glass('#ffffff', .88, .97, glassMaps(512, 512, (c, d, w, h) => {
+      c.fillStyle = '#f6bfcd'; c.fillRect(0, 0, w, h);
+      // the grooves fall where the ribs dip: nine to each half turn
+      for (let k = 0; k < 9; k++) { const x0 = (2 * k + 1) / 18 * w;
+        for (let y = h * .04; y < h * .97; y += .7) for (let n = 0; n < 2; n++) { const x = x0 + rand(-2.6, 2.6); c.fillStyle = pick(['#c75d7c', '#e07f9a', '#f7c9d6', '#fff0f4', '#b04a6a']); c.fillRect(x, y, 1.6, 1.6); d.fillStyle = 'rgb(215,215,215)'; d.fillRect(x, y, 1.6, 1.6); } }
+    }), { rough: .36 }); g.userData.tint = '#e8a3b6'; return g; } });
   return K;
 }
 const KINDS = makeKinds();
 // the ornaments tipped out on the table: [kind, x, z, which way it points (degrees)]
 const LAYOUTS = {
   wide: [
-    ['ballGreenRib', -.31, -.2, 30], ['ballCobalt', -.19, -.21, 80], ['finialTeal', -.06, -.2, 205], ['peppermint', .09, -.21, 30], ['ballBlownGreen', .18, -.2, 250], ['mercuryRed', .3, -.19, 120],
+    ['ballGreenRib', -.31, -.2, 30], ['ballCobalt', -.19, -.21, 80], ['purpleSwirl', -.06, -.2, 205], ['peppermint', .09, -.21, 30], ['ballBlownGreen', .195, -.2, 250], ['mercuryRed', .3, -.19, 120],
     ['dropGreen', -.34, -.065, 110], ['icicle', -.22, -.085, 160], ['swirlCandy', -.035, -.065, 20], ['etchedFern', .13, -.06, 340], ['mauveGlitter', .28, -.055, 60],
-    ['cranberry', -.32, .07, 230], ['onionRed', -.21, .065, 35], ['iceBall', -.09, .07, 140], ['goldLeafTeal', .03, .065, 280], ['etchedChevron', .145, .075, 100], ['frostGlitter', .265, .075, 300],
+    ['cranberry', -.32, .07, 230], ['onionRed', -.21, .065, 35], ['iceBall', -.09, .07, 140], ['goldLeafTeal', .03, .065, 280], ['etchedChevron', .145, .075, 100], ['frostGlitter', .265, .075, 300], ['pinkRib', .385, .075, 230],
     ['twistIcicle', -.31, .2, 20], ['sageStripe', -.16, .2, 210], ['harlequin', -.05, .2, 120], ['mintStarburst', .065, .205, 40], ['sageGlitter', .175, .2, 290], ['finialTeal', .3, .2, 160],
   ],
   tall: [
-    ['ballGreenRib', -.17, -.43, 30], ['finialTeal', .02, -.43, 0], ['ballCobalt', .16, -.43, 80],
+    ['ballGreenRib', -.17, -.43, 30], ['purpleSwirl', .02, -.43, 0], ['ballCobalt', .16, -.43, 80],
     ['peppermint', -.16, -.3, 30], ['ballBlownGreen', -.04, -.3, 250], ['mercuryRed', .07, -.3, 120], ['mauveGlitter', .18, -.31, 60],
     ['swirlCandy', -.15, -.17, 20], ['cranberry', .0, -.17, 230], ['onionRed', .15, -.17, 35],
     ['etchedFern', -.16, -.035, 340], ['dropGreen', -.035, -.03, 100], ['frostGlitter', .08, -.035, 300], ['sageGlitter', .19, -.03, 290],
     ['iceBall', -.16, .1, 140], ['goldLeafTeal', -.04, .1, 280], ['etchedChevron', .08, .1, 100], ['mintStarburst', .19, .1, 40],
     ['sageStripe', -.15, .23, 210], ['harlequin', -.03, .23, 120], ['ballCobalt', .09, .23, 260],
     ['icicle', -.1, .36, 0], ['twistIcicle', .12, .36, 0],
+    ['finialTeal', -.07, .49, 0], ['pinkRib', .15, .49, 230],
   ],
 };
 
@@ -1927,14 +1967,31 @@ function beginDrag() {
   play('glass_land', { gain: .06, rate: rand(1.55, 1.75), pan: panX(DRAG.tx), verb: .5 });
   if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { }
 }
+// an ornament's footprint on the table: the segment its body runs along, and its radius
+// an ornament's footprint on the table: a chain of circles along its axis, each as wide as the glass is there
+// (a ball is one circle; a drop or icicle tapers to its tip), so pieces only stop where the glass really touches
+function footprint(o, x, z) {
+  const L = o.def.lay; if (!L) return [[x, z, o.def.R]];
+  if (L.disc) return [[x, z, L.r]];
+  if (!o.fp) { const n = Math.max(3, Math.ceil(L.top / .012)), out = [];
+    const rAt = y => { const P = L.prof; for (let i = 1; i < P.length; i++) if (y <= P[i][1]) { const t = (y - P[i - 1][1]) / Math.max(1e-6, P[i][1] - P[i - 1][1]); return P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t; } return P[P.length - 1][0]; };
+    for (let i = 0; i <= n; i++) { const y = L.top * i / n; out.push([y - L.yc, Math.max(.006, rAt(y) * L.k)]); }
+    out.push([L.top - L.yc + .012, .007]);   // the cap
+    o.fp = out; }
+  const dx = Math.cos(L.yaw), dz = -Math.sin(L.yaw);
+  return o.fp.map(([a, r]) => [x + dx * a, z + dz * a, r]);
+}
 function moveDrag(x, y) {
   const g = groundAt(x, y); if (!g || !DRAG) return;
   let tx = clamp(g.x + DRAG.ox, -1.3, 1.3), tz = clamp(g.z + DRAG.oz, -1.2, 1.1);
   if (DRAG.o) { const o = DRAG.o;
-    // glass doesn't pass through glass: slide around whatever stands in the way
-    for (let it = 0; it < 3; it++) for (const n of objs) { if (n === o || n.broken) continue;
-      const dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz), m = o.def.R + n.def.R + .006;
-      if (d < m) { const ux = d > 1e-5 ? dx / d : 1, uz = d > 1e-5 ? dz / d : 0; tx = n.x + ux * m; tz = n.z + uz * m; } } }
+    // glass doesn't pass through glass: each ornament is its true footprint (a slim capsule along a long one, a snug circle round a ball),
+    // so pieces only stop where they really touch, and slide along each other instead of hitting an invisible wall
+    for (let it = 0; it < 4; it++) for (const n of objs) { if (n === o || n.broken) continue;
+      const A = footprint(o, tx, tz), B = footprint(n, n.x, n.z); let best = 0, ux = 0, uz = 0;
+      for (const p of A) for (const q of B) { const vx = p[0] - q[0], vz = p[1] - q[1], d = Math.hypot(vx, vz), pen = p[2] + q[2] + .002 - d;
+        if (pen > best) { best = pen; if (d > 1e-6) { ux = vx / d; uz = vz / d; } else { const l = Math.hypot(tx - n.x, tz - n.z) || 1; ux = (tx - n.x) / l; uz = (tz - n.z) / l; } } }
+      if (best > 0) { tx += ux * best; tz += uz * best; } } }
   DRAG.tx = tx; DRAG.tz = tz;
 }
 function stepDrag(rdt) {
@@ -2041,7 +2098,7 @@ document.getElementById('reset').addEventListener('click', () => startReform());
 window.__smash = { paneRect: () => { const W = WIN; if (!W.panel) return null; W.panel.updateMatrixWorld(true); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const v = W.panel.localToWorld(new THREE.Vector3(x * W.Wp / 2, y * W.Hp / 2, 0)).project(camera), sx = (v.x + 1) / 2 * innerWidth, sy = (1 - v.y) / 2 * innerHeight; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); } return [x0, y0, x1, y1]; }, objR: k => { const o = objs.find(q => q.kind === k); if (!o) return 0; const c = new THREE.Vector3(o.x, o.H * .5, o.z).project(camera), e = new THREE.Vector3(o.x + o.def.R, o.H * .5, o.z).project(camera); return Math.abs(e.x - c.x) / 2 * innerWidth; }, pickAt, strike, charging: () => CH.on ? +chargeLevel().toFixed(2) : false, hamK: () => HAM.k, share: () => { SHOT.want = true; }, openGallery, state: () => ({ objs: objs.map(o => [o.kind, o.broken]), shards: shards.length, statics: statics.length, flying: shards.filter(s => !s.asleep).length }),
   shardScreen: () => { const s = pick(shards); if (!s) return null; const v = s.mesh.position.clone().project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; },
   reform: () => startReform(), reforming: () => !!reform, objs: () => objs, THREE, win: () => WIN.mode, winObj: () => WIN, enterWindow, dtMax: v => { DT_MAX = v; }, spin: a => { WIN.spin = a; },
-  screen: kind => { const o = objs.find(q => q.kind === kind && !q.broken); if (!o) return null; const v = new THREE.Vector3(o.x, o.def.flat ? .015 : o.H * .55, o.z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; } };
+  footprint, cam: () => camera, screen: kind => { const o = objs.find(q => q.kind === kind && !q.broken); if (!o) return null; const v = new THREE.Vector3(o.x, o.def.flat ? .015 : o.H * .55, o.z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; } };
 
 /* ---------------------------------------------------------- the gallery */
 // a finished window can be named and shared; everyone's windows hang together, newest or most liked first
