@@ -624,8 +624,9 @@ function makeKinds() {
   const GOLDS = ['#d8b45a', '#c99a3a', '#f1d98c', '#a87c2a'], SILVERS = ['#e9e9e6', '#c9cbc9', '#ffffff', '#a9aca9'];
   K.mauveGlitter = ornament({ prof: ballProf(.04), tint: '#a68c87', pal: ['#b39a94', '#7a625d', '#ecd9a6', '#d6c3be'], pitch: 1.06,
     mat: () => { const g = glass('#ffffff', .9, .98, glassMaps(1024, 512, drips(GOLDS, SILVERS, '#a68c87')), { rough: .42 }); g.userData.tint = '#a68c87'; return g; } });
-  K.frostGlitter = ornament({ prof: ballProf(.039), tint: '#e4e4e1', pal: ['#f1f1ee', '#bdbdb9', '#e2c983', '#d6d6d2'], pitch: 1.08, capCol: '#c8cbd0',
-    mat: () => { const g = glass('#ffffff', .82, .97, glassMaps(1024, 512, drips(GOLDS, SILVERS, '#e6e6e3')), { rough: .38 }); g.userData.tint = '#ddd9cf'; return g; } });
+  // satin gold with a soft metallic sheen; on gold the flames are deep bronze and bright silver, so they still read
+  K.frostGlitter = ornament({ prof: ballProf(.039), tint: '#c9a45a', pal: ['#d6b46a', '#8a6326', '#f6e7bf', '#b8913f'], pitch: 1.08,
+    mat: () => { const g = glass('#ffffff', .9, .98, glassMaps(1024, 512, drips(['#5e3d14', '#7a521f', '#4a2f0e', '#946631'], ['#fbfaf6', '#ffffff', '#ece8de', '#d9d4c8'], '#c9a458')), { metal: .5, rough: .32 }); g.userData.tint = '#c9a45a'; return g; } });
   // clear glass twisted as it was pulled, a milk-white cane wound in the groove
   { const TW = 520, L = .165;
     K.twistIcicle = ornament({ prof: [[.0006, 0], [.0028, .02], [.0062, .055], [.0098, .095], [.0125, .128], [.0128, .14], [.0098, .151], [.0058, .158], [.0042, .161], [.0038, .165]], tint: '#e9eeec', pal: ['#f4f7f6', '#c3ccc8', '#ffffff', '#dfe6e3'], pitch: 1.32, t: .0016, cap: 'loop', loopR: .0075, nv: 140, nu: 96, th0: 0, bulge: .2,
@@ -682,6 +683,26 @@ function makeKinds() {
           ci.data[k] = cr; ci.data[k + 1] = cg; ci.data[k + 2] = cb; di.data[k] = di.data[k + 1] = di.data[k + 2] = den; }
         c.putImageData(ci, 0, 0); d.putImageData(di, 0, 0);
       }), { iri: .25 }); g.userData.tint = '#d8303a'; return g; } }); }
+  // a long violet drop, twisted: glossy deep-violet bands between raised bands of purple glitter
+  { const H = .157, TW = 6 * Math.PI / H;
+    K.purpleSwirl = ornament({ prof: [[.0006, 0], [.003, .02], [.008, .045], [.016, .07], [.026, .09], [.034, .105], [.036, .115], [.032, .13], [.022, .142], [.012, .149], [.0068, .153], [.0066, .157]], tint: '#4a28a6', pal: ['#6a3fc4', '#2a1468', '#c9a8f2', '#8f62d8'], pitch: 1.12, th0: 0, nu: 168, nv: 90,
+      fx: (th, y, r) => r * .07 * Math.cos(6 * th + y * TW) * smooth01(y / .03) * smooth01((.15 - y) / .01),
+      mat: () => { const g = glass('#ffffff', .92, .98, glassMaps(512, 1024, (c, d, w, h) => {
+        const ci = c.getImageData(0, 0, w, h), di = d.getImageData(0, 0, w, h);
+        for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) { const th = (px + .5) / w * Math.PI, y = (1 - (py + .5) / h) * H, cs = Math.cos(6 * th + y * TW), k = (py * w + px) * 4;
+          const gl = smooth01((cs + .08) / .16), sp = Math.random(), sv = sp < .5 ? 0 : sp < .8 ? 1 : 2;     // glitter: three sizes of sparkle
+          const gc = [[118, 64, 190], [168, 112, 228], [214, 170, 255]][sv], bc = [44, 22, 128];
+          ci.data[k] = lerp(bc[0], gc[0], gl); ci.data[k + 1] = lerp(bc[1], gc[1], gl); ci.data[k + 2] = lerp(bc[2], gc[2], gl); di.data[k] = di.data[k + 1] = di.data[k + 2] = 200 * gl; }
+        c.putImageData(ci, 0, 0); d.putImageData(di, 0, 0);
+      }), { metal: .45, rough: .05 }); g.userData.tint = '#5a2db0'; return g; } }); }
+  // a pale pink satin bauble, ribbed, with fine lines of pink glitter down each groove, under a silver cap
+  K.pinkRib = ornament({ prof: ballProf(.039), ribs: [18, .028], tint: '#e8a3b6', pal: ['#eeb3c3', '#b9627c', '#fbe3ea', '#d98aa1'], pitch: 1.1, capCol: '#c9ccd1', th0: 0, nu: 180,
+    mat: () => { const g = glass('#ffffff', .88, .97, glassMaps(512, 512, (c, d, w, h) => {
+      c.fillStyle = '#f6bfcd'; c.fillRect(0, 0, w, h);
+      // the grooves fall where the ribs dip: nine to each half turn
+      for (let k = 0; k < 9; k++) { const x0 = (2 * k + 1) / 18 * w;
+        for (let y = h * .04; y < h * .97; y += .7) for (let n = 0; n < 2; n++) { const x = x0 + rand(-2.6, 2.6); c.fillStyle = pick(['#c75d7c', '#e07f9a', '#f7c9d6', '#fff0f4', '#b04a6a']); c.fillRect(x, y, 1.6, 1.6); d.fillStyle = 'rgb(215,215,215)'; d.fillRect(x, y, 1.6, 1.6); } }
+    }), { rough: .36 }); g.userData.tint = '#e8a3b6'; return g; } });
   return K;
 }
 const KINDS = makeKinds();
@@ -690,8 +711,8 @@ const LAYOUTS = {
   wide: [
     ['ballGreenRib', -.31, -.2, 30], ['ballCobalt', -.19, -.21, 80], ['finialTeal', -.06, -.2, 205], ['peppermint', .09, -.21, 30], ['ballBlownGreen', .18, -.2, 250], ['mercuryRed', .3, -.19, 120],
     ['dropGreen', -.34, -.065, 110], ['icicle', -.22, -.085, 160], ['swirlCandy', -.035, -.065, 20], ['etchedFern', .13, -.06, 340], ['mauveGlitter', .28, -.055, 60],
-    ['cranberry', -.32, .07, 230], ['onionRed', -.21, .065, 35], ['iceBall', -.09, .07, 140], ['goldLeafTeal', .03, .065, 280], ['etchedChevron', .145, .075, 100], ['frostGlitter', .265, .075, 300],
-    ['twistIcicle', -.31, .2, 20], ['sageStripe', -.16, .2, 210], ['harlequin', -.05, .2, 120], ['mintStarburst', .065, .205, 40], ['sageGlitter', .175, .2, 290], ['finialTeal', .3, .2, 160],
+    ['cranberry', -.32, .07, 230], ['onionRed', -.21, .065, 35], ['iceBall', -.09, .07, 140], ['goldLeafTeal', .03, .065, 280], ['etchedChevron', .145, .075, 100], ['frostGlitter', .265, .075, 300], ['pinkRib', .385, .075, 230],
+    ['twistIcicle', -.31, .2, 20], ['sageStripe', -.16, .2, 210], ['harlequin', -.05, .2, 120], ['mintStarburst', .065, .205, 40], ['sageGlitter', .175, .2, 290], ['purpleSwirl', .3, .2, 160],
   ],
   tall: [
     ['ballGreenRib', -.17, -.43, 30], ['finialTeal', .02, -.43, 0], ['ballCobalt', .16, -.43, 80],
@@ -701,6 +722,7 @@ const LAYOUTS = {
     ['iceBall', -.16, .1, 140], ['goldLeafTeal', -.04, .1, 280], ['etchedChevron', .08, .1, 100], ['mintStarburst', .19, .1, 40],
     ['sageStripe', -.15, .23, 210], ['harlequin', -.03, .23, 120], ['ballCobalt', .09, .23, 260],
     ['icicle', -.1, .36, 0], ['twistIcicle', .12, .36, 0],
+    ['purpleSwirl', -.07, .49, 0], ['pinkRib', .15, .49, 230],
   ],
 };
 
