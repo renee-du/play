@@ -25,6 +25,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 .dock button:not(.hide){animation:rise .6s ease both}
 .dock .pillb{height:44px;padding:0 18px 0 15px;border-radius:999px;font:500 14px/1 system-ui,-apple-system,sans-serif;white-space:nowrap}
 .dock .iconb{width:44px;height:44px;border-radius:50%;color:#7d746b}
+.dock.topleft{left:calc(env(safe-area-inset-left,0px) + 14px);top:calc(env(safe-area-inset-top,0px) + 14px);bottom:auto;transform:none}
+.dock.topleft .pillb{height:38px;padding:0 15px 0 12px;font-size:13.5px}
 .dock svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .flash{position:fixed;inset:0;z-index:3;background:#fff;opacity:0;pointer-events:none}
 .flash.go{animation:flash .7s ease-out}
@@ -92,8 +94,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 <div class="tools">
   <button id="sound" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   <button id="window" class="hide" aria-label="Make a window from the pieces" title="Make a window"><svg viewBox="0 0 24 24"><path d="M6.5 20.5V10a5.5 5.5 0 0 1 11 0v10.5z"/><path d="M12 4.6v15.9M6.5 13.5h11"/></svg></button>
-  <button id="galTop" aria-label="View the gallery" title="View Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg></button>
   <button id="reset" aria-label="Restart" title="Restart"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
+</div>
+<div class="dock topleft">
+  <button id="galTop" class="pillb" aria-label="View the gallery" title="View Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg>View Gallery</button>
 </div>
 <div class="dock">
   <button id="photo" class="pillb hide" aria-label="Save a picture of the window" title="Save a picture"><svg viewBox="0 0 24 24"><path d="M12 4.5V15M7.5 10.5L12 15l4.5-4.5"/><path d="M5.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-4"/></svg>Save</button>
@@ -685,16 +689,16 @@ function makeKinds() {
       }), { iri: .25 }); g.userData.tint = '#d8303a'; return g; } }); }
   // a long violet drop, twisted: glossy deep-violet bands between raised bands of purple glitter
   { const H = .157, TW = 6 * Math.PI / H;
-    K.purpleSwirl = ornament({ prof: [[.0006, 0], [.003, .02], [.008, .045], [.016, .07], [.026, .09], [.034, .105], [.036, .115], [.032, .13], [.022, .142], [.012, .149], [.0068, .153], [.0066, .157]], tint: '#4a28a6', pal: ['#6a3fc4', '#2a1468', '#c9a8f2', '#8f62d8'], pitch: 1.12, th0: 0, nu: 168, nv: 90,
+    K.purpleSwirl = ornament({ prof: [[.0006, 0], [.003, .02], [.008, .045], [.016, .07], [.026, .09], [.034, .105], [.036, .115], [.032, .13], [.022, .142], [.012, .149], [.0068, .153], [.0066, .157]], tint: '#4c3a86', pal: ['#6a5a9e', '#2e2458', '#c6b8de', '#8a78b4'], pitch: 1.12, th0: 0, nu: 168, nv: 90,
       fx: (th, y, r) => r * .07 * Math.cos(6 * th + y * TW) * smooth01(y / .03) * smooth01((.15 - y) / .01),
       mat: () => { const g = glass('#ffffff', .92, .98, glassMaps(512, 1024, (c, d, w, h) => {
         const ci = c.getImageData(0, 0, w, h), di = d.getImageData(0, 0, w, h);
         for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) { const th = (px + .5) / w * Math.PI, y = (1 - (py + .5) / h) * H, cs = Math.cos(6 * th + y * TW), k = (py * w + px) * 4;
           const gl = smooth01((cs + .08) / .16), sp = Math.random(), sv = sp < .5 ? 0 : sp < .8 ? 1 : 2;     // glitter: three sizes of sparkle
-          const gc = [[118, 64, 190], [168, 112, 228], [214, 170, 255]][sv], bc = [44, 22, 128];
+          const gc = [[108, 82, 150], [146, 120, 184], [190, 172, 214]][sv], bc = [52, 36, 100];   // a soft, dusky violet rather than a vivid one
           ci.data[k] = lerp(bc[0], gc[0], gl); ci.data[k + 1] = lerp(bc[1], gc[1], gl); ci.data[k + 2] = lerp(bc[2], gc[2], gl); di.data[k] = di.data[k + 1] = di.data[k + 2] = 200 * gl; }
         c.putImageData(ci, 0, 0); d.putImageData(di, 0, 0);
-      }), { metal: .45, rough: .05 }); g.userData.tint = '#5a2db0'; return g; } }); }
+      }), { metal: .45, rough: .05 }); g.userData.tint = '#5c4a96'; return g; } }); }
   // a pale pink satin bauble, ribbed, with fine lines of pink glitter down each groove, under a silver cap
   K.pinkRib = ornament({ prof: ballProf(.039), ribs: [18, .028], tint: '#e8a3b6', pal: ['#eeb3c3', '#b9627c', '#fbe3ea', '#d98aa1'], pitch: 1.1, capCol: '#c9ccd1', th0: 0, nu: 180,
     mat: () => { const g = glass('#ffffff', .88, .97, glassMaps(512, 512, (c, d, w, h) => {
@@ -709,20 +713,20 @@ const KINDS = makeKinds();
 // the ornaments tipped out on the table: [kind, x, z, which way it points (degrees)]
 const LAYOUTS = {
   wide: [
-    ['ballGreenRib', -.31, -.2, 30], ['ballCobalt', -.19, -.21, 80], ['finialTeal', -.06, -.2, 205], ['peppermint', .09, -.21, 30], ['ballBlownGreen', .18, -.2, 250], ['mercuryRed', .3, -.19, 120],
+    ['ballGreenRib', -.31, -.2, 30], ['ballCobalt', -.19, -.21, 80], ['purpleSwirl', -.06, -.2, 205], ['peppermint', .09, -.21, 30], ['ballBlownGreen', .195, -.2, 250], ['mercuryRed', .3, -.19, 120],
     ['dropGreen', -.34, -.065, 110], ['icicle', -.22, -.085, 160], ['swirlCandy', -.035, -.065, 20], ['etchedFern', .13, -.06, 340], ['mauveGlitter', .28, -.055, 60],
     ['cranberry', -.32, .07, 230], ['onionRed', -.21, .065, 35], ['iceBall', -.09, .07, 140], ['goldLeafTeal', .03, .065, 280], ['etchedChevron', .145, .075, 100], ['frostGlitter', .265, .075, 300], ['pinkRib', .385, .075, 230],
-    ['twistIcicle', -.31, .2, 20], ['sageStripe', -.16, .2, 210], ['harlequin', -.05, .2, 120], ['mintStarburst', .065, .205, 40], ['sageGlitter', .175, .2, 290], ['purpleSwirl', .3, .2, 160],
+    ['twistIcicle', -.31, .2, 20], ['sageStripe', -.16, .2, 210], ['harlequin', -.05, .2, 120], ['mintStarburst', .065, .205, 40], ['sageGlitter', .175, .2, 290], ['finialTeal', .3, .2, 160],
   ],
   tall: [
-    ['ballGreenRib', -.17, -.43, 30], ['finialTeal', .02, -.43, 0], ['ballCobalt', .16, -.43, 80],
+    ['ballGreenRib', -.17, -.43, 30], ['purpleSwirl', .02, -.43, 0], ['ballCobalt', .16, -.43, 80],
     ['peppermint', -.16, -.3, 30], ['ballBlownGreen', -.04, -.3, 250], ['mercuryRed', .07, -.3, 120], ['mauveGlitter', .18, -.31, 60],
     ['swirlCandy', -.15, -.17, 20], ['cranberry', .0, -.17, 230], ['onionRed', .15, -.17, 35],
     ['etchedFern', -.16, -.035, 340], ['dropGreen', -.035, -.03, 100], ['frostGlitter', .08, -.035, 300], ['sageGlitter', .19, -.03, 290],
     ['iceBall', -.16, .1, 140], ['goldLeafTeal', -.04, .1, 280], ['etchedChevron', .08, .1, 100], ['mintStarburst', .19, .1, 40],
     ['sageStripe', -.15, .23, 210], ['harlequin', -.03, .23, 120], ['ballCobalt', .09, .23, 260],
     ['icicle', -.1, .36, 0], ['twistIcicle', .12, .36, 0],
-    ['purpleSwirl', -.07, .49, 0], ['pinkRib', .15, .49, 230],
+    ['finialTeal', -.07, .49, 0], ['pinkRib', .15, .49, 230],
   ],
 };
 
