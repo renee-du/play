@@ -92,6 +92,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;o
 <div class="tools">
   <button id="sound" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   <button id="window" class="hide" aria-label="Make a window from the pieces" title="Make a window"><svg viewBox="0 0 24 24"><path d="M6.5 20.5V10a5.5 5.5 0 0 1 11 0v10.5z"/><path d="M12 4.6v15.9M6.5 13.5h11"/></svg></button>
+  <button id="galTop" aria-label="View the gallery" title="View Gallery"><svg viewBox="0 0 24 24"><path d="M4 20V9.5a3.5 3.5 0 0 1 7 0V20zM13 20V9.5a3.5 3.5 0 0 1 7 0V20z"/></svg></button>
   <button id="reset" aria-label="Set a new table" title="Set a new table"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
 </div>
 <div class="dock">
@@ -1410,9 +1411,10 @@ const WIN = { mode: null, t: 0, spin: 0, spinV: 0, fade: 1, fadeT: 1, P: null };
 const camGoal = new THREE.Vector3(); let camFollow = false;
 const WHITE = new THREE.Color(0xe9e8e5), DUSK = new THREE.Color(0xc4bfb7);
 const winBtn = document.getElementById('window'); let winBtnShown = false;
-const shareBtn = document.getElementById('share'), galBtn = document.getElementById('gallery'), photoBtn = document.getElementById('photo'); let shareShown = false;
+const shareBtn = document.getElementById('share'), galBtn = document.getElementById('gallery'), photoBtn = document.getElementById('photo'), galTopBtn = document.getElementById('galTop'); let shareShown = false, galTopShown = true;
 function updateWinBtn() { const show = !WIN.mode && !reform && shards.length > 0; if (show !== winBtnShown) { winBtnShown = show; winBtn.classList.toggle('hide', !show); }
-  const sh = WIN.mode === 'show' && WIN.t > 1.2; if (sh !== shareShown) { shareShown = sh; shareBtn.classList.toggle('hide', !sh); galBtn.classList.toggle('hide', !sh); photoBtn.classList.toggle('hide', !sh); } }
+  const sh = WIN.mode === 'show' && WIN.t > 1.2; if (sh !== shareShown) { shareShown = sh; shareBtn.classList.toggle('hide', !sh); galBtn.classList.toggle('hide', !sh); photoBtn.classList.toggle('hide', !sh); }
+  const gt = !WIN.mode; if (gt !== galTopShown) { galTopShown = gt; galTopBtn.classList.toggle('hide', !gt); } }
 function applyFade(f) {
   for (const o of objs) { if (o.broken) continue;
     for (const m of o.def.mats) { if (m.userData.fade) m.userData.fade.value = f; else if (m.userData.metal) m.opacity = f; }
@@ -2147,6 +2149,7 @@ filtBtn.addEventListener('click', e => { e.stopPropagation(); menuOpen(!filtMenu
 gal.addEventListener('click', e => { if (!filtMenu.contains(e.target) && e.target !== filtBtn) menuOpen(false); });
 function openGallery(sort = GAL.sort, mine = null) { GAL.mine = mine; gal.classList.add('open'); hoverXY = null; HAM.vis = 0; setSort(sort); setTimeout(() => $('galClose').focus(), 50); }
 $('gallery').addEventListener('click', () => { audioInit(); openGallery(); });
+$('galTop').addEventListener('click', () => { audioInit(); openGallery(); });
 $('galClose').addEventListener('click', () => gal.classList.remove('open'));
 $('sortNew').addEventListener('click', () => { menuOpen(false); if (GAL.sort !== 'new') setSort('new'); filtBtn.focus(); }); $('sortTop').addEventListener('click', () => { menuOpen(false); if (GAL.sort !== 'top') setSort('top'); filtBtn.focus(); });
 gal.addEventListener('scroll', () => { if (gal.scrollHeight - gal.scrollTop - gal.clientHeight < 900) loadMore(); }, { passive: true });
