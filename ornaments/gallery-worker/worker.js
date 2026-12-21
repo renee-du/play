@@ -2,7 +2,7 @@
 // One Durable Object (SQLite) holds it all, so likes count exactly and posts keep their order.
 import { DurableObject } from 'cloudflare:workers';
 
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,x-admin-key', 'access-control-max-age': '86400' };
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,x-admin-key,x-owner-token', 'access-control-max-age': '86400' };
 const json = (d, s = 200, h = {}) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json', ...CORS, ...h } });
 const MAX_IMG = 450 * 1024, PAGE = 24;
 
@@ -10,7 +10,7 @@ export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const stub = env.GAL.get(env.GAL.idFromName('gallery'));
-    return stub.handle(req.method, req.url, req.method === 'GET' || req.method === 'DELETE' ? null : await req.text(), req.headers.get('x-admin-key') || '', req.headers.get('cf-connecting-ip') || '', env.ADMIN_KEY || '');
+    return stub.handle(req.method, req.url, req.method === 'GET' || req.method === 'DELETE' ? null : await req.text(), req.headers.get('x-admin-key') || '', req.headers.get('cf-connecting-ip') || '', env.ADMIN_KEY || '', req.headers.get('x-owner-token') || '');
   },
 };
 
@@ -38,13 +38,15 @@ export class Gallery extends DurableObject {
       CREATE TABLE IF NOT EXISTS likes (post TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY (post, device));
       CREATE TABLE IF NOT EXISTS hits (who TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS hits_who ON hits(who, kind, at);`);
+    // each post keeps the hash of a private token that only the browser which made it holds, so its maker can take it down
+    if (!this.sql.exec('PRAGMA table_info(posts)').toArray().some(c => c.name === 'owner')) this.sql.exec('ALTER TABLE posts ADD COLUMN owner TEXT');
   }
   limited(who, kind, max, ms) {
     const now = Date.now(); this.sql.exec('DELETE FROM hits WHERE at < ?', now - 3600e3);
     const n = this.sql.exec('SELECT COUNT(*) AS n FROM hits WHERE who = ? AND kind = ? AND at > ?', who, kind, now - ms).one().n;
     if (n >= max) return true; this.sql.exec('INSERT INTO hits VALUES (?, ?, ?)', who, kind, now); return false;
   }
-  async handle(method, url, body, adminKey, ip, ADMIN) {
+  async handle(method, url, body, adminKey, ip, ADMIN, ownerToken = '') {
     const u = new URL(url), p = u.pathname.replace(/\/+$/, '') || '/', admin = ADMIN && adminKey === ADMIN;
     try {
       if (method === 'GET' && p === '/posts') {
@@ -68,8 +70,9 @@ export class Gallery extends DurableObject {
         const jpg = bin[0] === 0xff && bin[1] === 0xd8, webp = String.fromCharCode(...bin.slice(8, 12)) === 'WEBP'; if (!(mt[1] === 'image/jpeg' ? jpg : webp)) return json({ error: 'bad image' }, 400);
         const w = d.w | 0, h = d.h | 0; if (w < 200 || h < 200 || w > 2000 || h > 2000) return json({ error: 'bad image' }, 400);
         const id = Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(5))].map(x => x.toString(36).padStart(2, '0')).join('').slice(0, 8);
-        this.sql.exec('INSERT INTO posts (id, name, created, likes, w, h, mime, img, who) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)', id, name, Date.now(), w, h, mt[1], bin, who);
-        return json({ id, name, created: Date.now(), likes: 0, w, h, liked: false }, 201);
+        const token = [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, '0')).join('');
+        this.sql.exec('INSERT INTO posts (id, name, created, likes, w, h, mime, img, who, owner) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?)', id, name, Date.now(), w, h, mt[1], bin, who, await hash(token + '|owner'));
+        return json({ id, name, created: Date.now(), likes: 0, w, h, liked: false, token }, 201);
       }
       if (method === 'POST' && (m = p.match(/^\/posts\/([a-z0-9]{10,24})\/like$/))) {
         const d = JSON.parse(body || '{}'); if (!okDevice(d.device)) return json({ error: 'bad device' }, 400);
@@ -81,10 +84,16 @@ export class Gallery extends DurableObject {
         return json({ likes: this.sql.exec('SELECT likes FROM posts WHERE id = ?', m[1]).one().likes, liked: !!want });
       }
       if (method === 'DELETE' && (m = p.match(/^\/posts\/([a-z0-9]{10,24})$/))) {
-        if (!admin) return json({ error: 'forbidden' }, 403);
+        let ok = admin;
+        if (!ok && /^[0-9a-f]{48}$/.test(ownerToken)) {
+          if (this.limited(await hash(ip + '|del'), 'del', 30, 3600e3)) return json({ error: 'slow down' }, 429);
+          const r = this.sql.exec('SELECT owner FROM posts WHERE id = ?', m[1]).toArray()[0]; ok = !!(r && r.owner && r.owner === await hash(ownerToken + '|owner')); }
+        if (!ok) return json({ error: 'forbidden' }, 403);
         this.sql.exec('DELETE FROM posts WHERE id = ?', m[1]); this.sql.exec('DELETE FROM likes WHERE post = ?', m[1]); return json({ ok: true });
       }
       if (method === 'GET' && p === '/') return json({ ok: true });
+      // the admin page checks its key before showing delete buttons; wrong keys are rate limited
+      if (method === 'GET' && p === '/admin/check') { if (!admin && this.limited(await hash(ip + '|adm'), 'adm', 10, 3600e3)) return json({ error: 'slow down' }, 429); return admin ? json({ ok: true, posts: this.sql.exec('SELECT COUNT(*) AS n FROM posts').one().n }) : json({ error: 'forbidden' }, 403); }
       return json({ error: 'not found' }, 404);
     } catch (e) { return json({ error: 'server error' }, 500); }
   }

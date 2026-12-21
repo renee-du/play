@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Gallery admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,400&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#e9e8e5;--card:#fbfaf8;--ink:#2f2b28;--soft:#7d746b;--line:#d9d3cb;--danger:#a1372b;--focus:#22409b;color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 14px/1.4 system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px 12px;background:rgba(233,232,229,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+h1{margin:0;font:500 30px/1 "Cormorant Garamond",Georgia,serif;flex:1;white-space:nowrap}
+.count{color:var(--soft);font-size:13px}
+button,select,input{font:inherit;color:inherit}
+.pill{height:36px;padding:0 14px;white-space:nowrap;border:0;border-radius:999px;background:rgba(255,255,255,.72);cursor:pointer}
+.pill:hover{background:#f4f2ef}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.gate{max-width:360px;margin:12vh auto 0;padding:24px;background:var(--card);border-radius:18px;box-shadow:0 24px 60px rgba(40,30,20,.12)}
+.gate p{margin:0 0 14px;color:var(--soft)}
+.gate input[type=password]{display:block;width:100%;height:42px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.gate label{display:flex;align-items:center;gap:8px;margin:12px 0 16px;color:var(--soft);font-size:13px}
+.gate .pill{width:100%;height:42px;background:var(--ink);color:#fff}
+.gate .pill:hover{background:#000}
+.msg{min-height:20px;margin-top:10px;color:var(--danger);font-size:13px}
+main{display:none;padding:4px 16px calc(env(safe-area-inset-bottom,0px) + 32px)}
+.on main{display:block}.on .gate{display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;max-width:1200px;margin:0 auto}
+.post{margin:0;background:var(--card);box-shadow:0 1px 2px rgba(40,30,20,.06),0 8px 24px rgba(40,30,20,.06);transition:opacity .3s}
+.post img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#e3e0db}
+.post .meta{padding:8px 10px 10px}
+.post .name{font:italic 18px/1.25 "Cormorant Garamond",Georgia,serif;overflow-wrap:anywhere}
+.post .sub{display:flex;justify-content:space-between;margin-top:2px;color:var(--soft);font-size:12px}
+.post .del{margin-top:8px;width:100%;height:32px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--danger);cursor:pointer}
+.post .del:hover{background:#fff}
+.post .del.sure{background:var(--danger);border-color:var(--danger);color:#fff}
+.post.gone{opacity:0}
+.more{display:block;margin:20px auto 0}
+.empty{grid-column:1/-1;text-align:center;color:var(--soft);padding:40px 0}
+@media (max-width:480px){header{gap:8px}.count{display:none}h1{font-size:24px}header .pill{padding:0 11px;height:34px}}
+@media (max-width:420px){.grid{grid-template-columns:repeat(2,1fr);gap:10px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Gallery admin</h1>
+  <span class="count" id="count"></span>
+  <select class="pill" id="sort" aria-label="Order" hidden><option value="new">Newest</option><option value="top">Most starred</option></select>
+  <button class="pill" id="out" hidden>Sign out</button>
+</header>
+<form class="gate" id="gate">
+  <p>Enter the admin key to remove windows from the Ornaments gallery.</p>
+  <input type="password" id="key" autocomplete="current-password" placeholder="Admin key" aria-label="Admin key" required>
+  <label><input type="checkbox" id="remember"> Remember on this device</label>
+  <button class="pill" type="submit">Open</button>
+  <div class="msg" id="msg" role="alert"></div>
+</form>
+<main>
+  <div class="grid" id="grid"></div>
+  <button class="pill more" id="more" hidden>Load more</button>
+</main>
+<script>
+const API = 'https://stained-glass-gallery.reneedu.workers.dev', $ = id => document.getElementById(id);
+const store = { get: () => { try { return localStorage.getItem('orn-admin') || ''; } catch (e) { return ''; } }, set: v => { try { v ? localStorage.setItem('orn-admin', v) : localStorage.removeItem('orn-admin'); } catch (e) {} } };
+let KEY = '', next = 0, total = 0, loading = false;
+const fmt = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+async function signIn(k, remember) {
+  $('msg').textContent = '';
+  try { const r = await fetch(API + '/admin/check', { headers: { 'x-admin-key': k } }); const d = await r.json().catch(() => ({}));
+    if (!r.ok) { $('msg').textContent = r.status === 429 ? 'Too many tries. Wait a while and try again.' : 'That key isn’t right.'; store.set(''); return; }
+    KEY = k; total = d.posts; if (remember) store.set(k); document.body.classList.add('on'); $('sort').hidden = $('out').hidden = false; reload();
+  } catch (e) { $('msg').textContent = 'Couldn’t reach the gallery. Try again in a moment.'; }
+}
+function setCount() { $('count').textContent = total + (total === 1 ? ' window' : ' windows'); }
+function reload() { next = 0; $('grid').innerHTML = ''; setCount(); load(); }
+async function load() {
+  if (loading || next == null) return; loading = true; $('more').hidden = true;
+  try { const r = await fetch(`${API}/posts?sort=${$('sort').value}&offset=${next}`); const d = await r.json(); if (!r.ok) throw 0;
+    for (const p of d.posts) $('grid').append(card(p)); next = d.next; $('more').hidden = next == null;
+    if (!$('grid').children.length) $('grid').innerHTML = '<p class="empty">The gallery is empty.</p>';
+  } catch (e) { $('more').hidden = false; $('more').textContent = 'Couldn’t load. Try again'; }
+  loading = false;
+}
+function card(p) {
+  const el = document.createElement('figure'); el.className = 'post';
+  const img = document.createElement('img'); img.loading = 'lazy'; img.alt = p.name; img.src = API + '/img/' + p.id;
+  const meta = document.createElement('figcaption'); meta.className = 'meta';
+  const nm = document.createElement('div'); nm.className = 'name'; nm.textContent = p.name;
+  const sub = document.createElement('div'); sub.className = 'sub'; sub.innerHTML = '<span></span><span></span>'; sub.firstChild.textContent = fmt(p.created); sub.lastChild.textContent = '★ ' + p.likes;
+  const del = document.createElement('button'); del.className = 'del'; del.textContent = 'Remove'; let t;
+  // two taps: the first asks, the second removes (it goes back to "Remove" after a few seconds)
+  del.addEventListener('click', async () => {
+    if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = 'Tap again to remove'; clearTimeout(t); t = setTimeout(() => { del.classList.remove('sure'); del.textContent = 'Remove'; }, 4000); return; }
+    clearTimeout(t); del.disabled = true; del.textContent = 'Removing…';
+    try { const r = await fetch(API + '/posts/' + p.id, { method: 'DELETE', headers: { 'x-admin-key': KEY } }); if (!r.ok) throw r.status;
+      el.classList.add('gone'); setTimeout(() => el.remove(), 300); total = Math.max(0, total - 1); setCount(); if (next != null) next = Math.max(0, next - 1);
+    } catch (e) { del.disabled = false; del.classList.remove('sure'); del.textContent = e === 403 ? 'Not allowed. Sign in again' : 'Couldn’t remove. Try again'; }
+  });
+  meta.append(nm, sub, del); el.append(img, meta); return el;
+}
+$('gate').addEventListener('submit', e => { e.preventDefault(); signIn($('key').value.trim(), $('remember').checked); });
+$('sort').addEventListener('change', reload);
+$('more').addEventListener('click', () => { $('more').textContent = 'Load more'; load(); });
+$('out').addEventListener('click', () => { store.set(''); KEY = ''; document.body.classList.remove('on'); $('sort').hidden = $('out').hidden = true; $('count').textContent = ''; $('key').value = ''; });
+addEventListener('scroll', () => { if (KEY && innerHeight + scrollY > document.body.scrollHeight - 600) load(); }, { passive: true });
+const saved = store.get(); if (saved) { $('remember').checked = true; signIn(saved, true); }
+</script>
+</body>
+</html>
