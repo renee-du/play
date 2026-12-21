@@ -13,7 +13,15 @@ Open `index.html` from any static server. The game is plain ES modules plus thre
 
 ## The shelf
 
-When the page runs as a Claude artifact with the `db`, `user` and `assets` capabilities, a finished pot can be put on a shared shelf (the shelf button at the end). Saving stores a still of the pot (rendered off screen, matted onto transparency) and the piece itself: its mesh and its three glaze maps, gzipped into a JSON asset. The shelf shows the stills on oak planks, with a count of pieces created, likes, and a Recent / Most liked filter. Opening a piece rebuilds it in 3D and draws it with the game's own renderer, material and lights, turning at the wheel's speed; drag to spin it. The main scene pauses while the shelf is open. Data: `shelf/<user>` holds that person's pieces and `likes/<user>` the pieces they like. Everyone signed in can read both, and each person writes only their own. Outside an artifact (for example on GitHub Pages) the shelf buttons stay hidden.
+When the page runs as a Claude artifact with the `db`, `user` and `assets` capabilities, a finished pot can be put on a shared shelf (the shelf button at the end). Saving stores a still of the pot (rendered off screen, matted onto transparency) and the piece itself: its mesh and its three glaze maps, gzipped into a JSON asset. The shelf shows the stills on oak planks, with a count of pieces created, likes, and a Recent / Most liked filter. Opening a piece rebuilds it in 3D and draws it with the game's own renderer, material and lights, turning at the wheel's speed; drag to spin it. The main scene pauses while the shelf is open. Data: `shelf/<user>` holds that person's pieces and `likes/<user>` the pieces they like. Everyone signed in can read both, and each person writes only their own; people can delete their own pieces, and the artifact's owner can delete any.
+
+### The public shelf (GitHub Pages)
+
+Outside an artifact the shelf talks to a small Cloudflare Worker, `server/worker.js`, deployed as `clay-shelf` at `https://clay-shelf.reneedu.workers.dev` (the address is `SHELF_API` in the shelf code). One D1 database, `clay-shelf`, holds everything: pieces, likes, and the photos and models themselves (`server/schema.sql`). Visitors are anonymous: each browser keeps a random key in `localStorage` and the Worker stores only its SHA-256 fingerprint, which marks whose pieces are whose. So anyone can add pieces and like, and can delete their own pieces from the browser that made them, never anyone else's. Limits: photos up to 700 KB, models up to 1.9 MB, 40 pieces per person, 120 uploads per address a day; files from saves that never became a piece are cleaned up after an hour.
+
+The owner can remove any piece: open the page once as `…/pottery/#admin=<key>` in a browser (the key is the Worker's `ADMIN_KEY` secret; the page saves it in that browser and drops it from the address bar). Requests from other sites are refused by CORS (`ORIGINS` in the Worker; `localhost:8765` is there for testing).
+
+To redeploy after changing the Worker: upload `worker.js` as a module script named `clay-shelf` with a D1 binding `DB` to the `clay-shelf` database (Cloudflare dashboard, `wrangler deploy`, or the API).
 
 ## Performance
 

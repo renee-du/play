@@ -29,6 +29,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 #steps b.done{background:var(--s-ink)}
 
 .corner{position:fixed;z-index:4;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);display:flex;gap:6px}
+.corner.left{right:auto;left:calc(env(safe-area-inset-left,0px) + 12px)}
 .corner button,.round{width:40px;height:40px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;color:var(--soft);transition:color .3s,transform .3s;padding:0;background:rgba(40,31,25,.5);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 22px -12px rgba(0,0,0,.6)}
 .pill .round{background:rgba(255,248,238,.08);box-shadow:none}
 #revealUI .round{color:var(--paper)}
@@ -134,10 +135,12 @@ body.viewing #c{z-index:9}
 
 <div id="steps" class="fade" aria-hidden="true"></div>
 
+<div class="corner left">
+  <button id="sound" class="pill" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+</div>
 <div class="corner">
   <button id="shelfBtn" class="pill hide" aria-label="Shelf" title="Shelf"><svg viewBox="0 0 24 24"><path d="M4 3.5v17M20 3.5v17"/><path d="M4 11.5h16M4 19.5h16"/><path d="M7.2 11.5V8.4h3v3.1"/><path d="M13.2 8.6h4.6a2.3 2.3 0 0 1-4.6 0z"/><path d="M7 19.5a2.6 2.6 0 0 1 5.2 0"/><path d="M14.5 19.5v-3.6h2.8v3.6"/></svg></button>
   <button id="home" class="pill" aria-label="Start a new pot" title="Start a new pot"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
-  <button id="sound" class="pill" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
 </div>
 
 <button id="next" class="hide" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M5 12h13.5"/><path d="M13 6.5l5.5 5.5-5.5 5.5"/></svg></button>

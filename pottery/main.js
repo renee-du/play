@@ -2557,7 +2557,11 @@ const SPIN_N = 36, SPIN_COLS = 6, SPIN_S = 448;
 const SHF = { db: null, assets: null, me: null, people: new Map(), likes: new Map(), mine: [], open: false, sort: 'recent', ready: false, saving: false, shelvedPot: false, focus: null };
 const shelfEl = $('#shelf'), shRows = $('#shRows'), shCount = $('#shCount'), shView = $('#shView');
 const ID_OK = /^[A-Za-z0-9_-]{6,80}$/;
-const blobURL = id => ID_OK.test(id || '') ? '/_blob/' + id : '';
+// the public site keeps its shelf on a small Cloudflare Worker (pottery/server/); inside a
+// Claude artifact the artifact's own database is used instead
+const SHELF_API = 'https://clay-shelf.reneedu.workers.dev';
+let blobBase = '/_blob/';
+const blobURL = id => ID_OK.test(id || '') ? blobBase + id : '';
 
 /* ---------- turntable capture ---------- */
 const nextFrame = () => new Promise(r => requestAnimationFrame(r));
@@ -2752,7 +2756,7 @@ async function toggleLike(pid) {
 
 function openShelf() {
   if (!SHF.ready) return;
-  SHF.open = true; shelfEl.classList.remove('hide'); shelfEl.setAttribute('aria-hidden', 'false');
+  SHF.open = true; shelfEl.classList.remove('hide'); shelfEl.setAttribute('aria-hidden', 'false'); if (SHF.refresh) SHF.refresh().catch(() => { });
   document.body.classList.add('shelving'); renderShelf();
 }
 function closeShelf() {
@@ -2908,10 +2912,75 @@ shCard.addEventListener('pointermove', e => {
 const endDrag = () => { view.drag = false; view.v = clamp(view.v, -9, 9); };
 shCard.addEventListener('pointerup', endDrag); shCard.addEventListener('pointercancel', endDrag);
 
-/* ---------- connecting to the shared shelf (only inside a Claude artifact) ---------- */
+/* ---------- the public shelf: the same db/assets shape, over the Worker's HTTP API ----------
+   Each browser keeps a random secret; the Worker only knows its fingerprint, which is the
+   public id that marks which pieces are yours. The shelf's owner can remove any piece after
+   opening the page once as pottery/#admin=<key> (kept in this browser, never shown) */
+async function publicShelf(api) {
+  const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let key = ''; try { key = localStorage.getItem('clay.key') || ''; } catch (e) { }
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(key)) { key = b64(crypto.getRandomValues(new Uint8Array(24))); try { localStorage.setItem('clay.key', key); } catch (e) { } }
+  const m = location.hash.match(/^#admin=([A-Za-z0-9_-]{16,200})$/);
+  if (m) { try { localStorage.setItem('clay.admin', m[1]); } catch (e) { } history.replaceState(null, '', location.pathname + location.search); }
+  let admin = ''; try { admin = localStorage.getItem('clay.admin') || ''; } catch (e) { }
+  const hex = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(x => x.toString(16).padStart(2, '0')).join('');
+  const me = (await hex('clay:' + key)).slice(0, 32);
+  const H = (x = {}) => ({ 'X-Clay-Key': key, ...(admin ? { 'X-Clay-Admin': admin } : {}), ...x });
+  const call = async (method, path, body, type) => {
+    const r = await fetch(api + path, { method, headers: H(type ? { 'Content-Type': type } : body ? { 'Content-Type': 'application/json' } : {}), body: type ? body : body ? JSON.stringify(body) : undefined });
+    if (!r.ok) throw new Error(method + ' ' + path + ' ' + r.status); return r.json();
+  };
+  let st = { pieces: [], likes: [], admin: false }; const subs = [];
+  const snap = (id, v) => ({ id, exists: v !== undefined, data: () => v });
+  const docsOf = col => {
+    if (col === 'shelf') { const by = new Map(); for (const p of st.pieces) { if (!by.has(p.uid)) by.set(p.uid, []); by.get(p.uid).push(p); } return [...by].map(([u, items]) => snap(u, { items })); }
+    // likes: my own list, plus everyone else's folded into one list of repeated ids (only counts matter)
+    const others = []; for (const p of st.pieces) for (let i = (p.likes || 0) - (st.likes.includes(p.pid) ? 1 : 0); i > 0; i--) others.push(p.pid);
+    return [snap(me, { pids: st.likes }), snap('_others', { pids: others })];
+  };
+  const emit = () => { for (const s of subs) s.cb({ docs: docsOf(s.col) }); };
+  const refresh = async () => { const j = await call('GET', '/pieces'); st = { pieces: j.pieces || [], likes: j.likes || [], admin: !!j.admin }; SHF.owner = st.admin; emit(); };
+  const db = {
+    collection: col => ({ onSnapshot(cb, err) { subs.push({ col, cb }); refresh().catch(e => err && err(e)); return () => { }; } }),
+    doc: path => {
+      const [col, id] = path.split('/');
+      return {
+        get: async () => col === 'shelf' ? snap(id, st.pieces.some(p => p.uid === id) ? { items: st.pieces.filter(p => p.uid === id) } : undefined) : snap(id, id === me ? { pids: st.likes } : undefined),
+        set: async v => {
+          if (col === 'shelf') {
+            const before = st.pieces.filter(p => p.uid === id), want = (v && v.items) || [];
+            for (const it of want) if (!before.some(b => b.pid === it.pid)) await call('POST', '/pieces', { pid: it.pid, thumb: it.thumb, model: it.model, sz: it.sz, th: it.th, ar: it.ar });
+            for (const b of before) if (!want.some(w => w.pid === b.pid)) await call('DELETE', '/pieces/' + b.pid);
+          } else if (col === 'likes' && id === me) await call('PUT', '/likes', { pids: (v && v.pids) || [] });
+          await refresh();
+        },
+      };
+    },
+  };
+  const assets = { upload: async (blob, o) => { const j = await call('POST', '/blob', blob, (o && o.type) || blob.type); return { id: j.id, url: api + '/blob/' + j.id }; } };
+  // keep it fresh while the page is open and visible
+  setInterval(() => { if (!document.hidden && SHF.open) refresh().catch(() => { }); }, 30000);
+  SHF.refresh = refresh;
+  return { db, assets, me };
+}
+
+/* ---------- connecting to the shared shelf ---------- */
 $('#board').onclick = addToShelf;
 (async () => {
-  const use = window.claude && window.claude.use; if (!use) return;
+  const use = window.claude && window.claude.use;
+  if (!use) {
+    // the public site: the Worker backend
+    try {
+      blobBase = SHELF_API + '/blob/';
+      const { db, assets, me } = await publicShelf(SHELF_API);
+      SHF.db = db; SHF.assets = assets; SHF.me = me;
+      const t = setTimeout(() => { SHF.ready = true; }, 10000);
+      db.collection('shelf').onSnapshot(qs => { clearTimeout(t); SHF.ready = true; SHF.people.clear(); for (const d of qs.docs) SHF.people.set(d.id, d.data().items || []); renderShelf(); }, e => { clearTimeout(t); console.warn('shelf read', e); });
+      db.collection('likes').onSnapshot(qs => { SHF.likes.clear(); for (const d of qs.docs) SHF.likes.set(d.id, d.data().pids || []); renderShelf(); }, () => { });
+      $('#shelfBtn').classList.remove('hide'); document.body.classList.add('can-shelve');
+    } catch (e) { console.warn('shelf off', e); }
+    return;
+  }
   try {
     const [db, user, assets] = await Promise.all([use('db'), use('user'), use('assets').catch(() => null)]);
     if (!db) return;
