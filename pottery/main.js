@@ -1205,7 +1205,7 @@ let speckSeed = 0;
       nFine[c] = r();
       const sp = r(); speckF[c] = sp > .994 ? 1 : sp > .988 ? .5 : 0;
       crystF[c] = Math.pow(smooth(.62, .8, fbm(cx * 14, sy * 14, v * 60 + 3, 2)), 2);
-      ridgeBase[c] = (Math.sin(TAU * rph[j] + a + (nBlot[c] - .5) * 1.6) * .65 + Math.sin(TAU * rph[j] * .31 + a * .5 + 1.3) * .5) * (.45 + .9 * fbm(cx * 2.5 + 7, sy * 2.5, v * 9, 2));
+      ridgeBase[c] = (Math.sin(TAU * rph[j] + a + (nBlot[c] - .5) * 1.6) * .65 + Math.sin(TAU * rph[j] * .31 - a + 1.3) * .5)   /* whole turns only round the pot: a half-turn here left a seam */ * (.45 + .9 * fbm(cx * 2.5 + 7, sy * 2.5, v * 9, 2));
       featherF[c] = fbm(cx * 9 + 1, sy * 9, v * 30, 3) * .7 + fbm(cx * 4, sy * 4 + 3, v * 13, 2) * .3;
       const l = fbm(cx * 30, sy * 30, v * 4, 2); latF[c] = l > .62 ? 1 : l < .38 ? -1 : 0;
     }
@@ -1234,20 +1234,26 @@ potMat.onBeforeCompile = sh => {
     float gHash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
     float gNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
       return mix(mix(gHash(i), gHash(i+vec2(1,0)), f.x), mix(gHash(i+vec2(0,1)), gHash(i+vec2(1,1)), f.x), f.y); }
-    float grainN(vec2 uv){ vec2 p = uv*vec2(1100.,760.); return gNoise(p)*.6 + gNoise(p*2.3+7.)*.4; }
+    // the same noise, repeating every P cells along x. Everything drawn in the pot's uv space must
+    // repeat round it (u = 0 and u = 1 are the same place), or the two ends meet as a seam
+    float gNoiseP(vec2 p, float P){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+      float a = mod(i.x, P), b = mod(i.x + 1., P);
+      return mix(mix(gHash(vec2(a, i.y)), gHash(vec2(b, i.y)), f.x), mix(gHash(vec2(a, i.y + 1.)), gHash(vec2(b, i.y + 1.)), f.x), f.y); }
+    float grainN(vec2 uv, float k){ float P = floor(1100.*k + .5), P2 = floor(P*2.3 + .5);
+      return gNoiseP(vec2(uv.x*P, uv.y*760.*k), P)*.6 + gNoiseP(vec2(uv.x*P2 + 7., uv.y*1748.*k + 7.), P2)*.4; }
     uniform float wetK, hardF;
     // streaks: stretched noise, long round the pot (u) and very thin up it (v)
-    float streakN(vec2 uv){ float a = gNoise(vec2(uv.x*22., uv.y*1400.)), b = gNoise(vec2(uv.x*55. + 3., uv.y*2600.)), c = gNoise(vec2(uv.x*9. + 7., uv.y*520.));
+    float streakN(vec2 uv){ float a = gNoiseP(vec2(uv.x*22., uv.y*1400.), 22.), b = gNoiseP(vec2(uv.x*55. + 3., uv.y*2600.), 55.), c = gNoiseP(vec2(uv.x*9. + 7., uv.y*520.), 9.);
       return (a*.5 + b*.3 + c*.2); }
     float wetMask(vec2 uv){ return wetK * smoothstep(.46, .4, uv.y); }`;
   sh.fragmentShader = sh.fragmentShader
-    .replace('vec2 dHdxy_fwd()', `${'float grainH(vec2 uv){ vec4 t = texture2D(bumpMap, uv); return t.x + (grainN(uv) - .5) * t.z * .035 + (streakN(uv) - .5) * .04 * wetMask(uv) * min(1., t.z * 3.); }'}
+    .replace('vec2 dHdxy_fwd()', `${'float grainH(vec2 uv){ vec4 t = texture2D(bumpMap, uv); return t.x + (grainN(uv, 1.) - .5) * t.z * .035 + (streakN(uv) - .5) * .04 * wetMask(uv) * min(1., t.z * 3.); }'}
 vec2 dHdxy_fwd()`)
     .replace(/texture2D\( bumpMap, (vBumpMapUv[^)]*)\)\.x/g, 'grainH( $1 )')
     .replace('#include <common>', '#include <common>\n' + noise)
-    .replace('#include <map_fragment>', '#include <map_fragment>\n\t{ float ga = texture2D(bumpMap, vMapUv).z; diffuseColor.rgb *= 1. + (grainN(vMapUv*.12) - .5) * .06 * ga; float sk = streakN(vMapUv); diffuseColor.rgb *= 1. + (sk - .5) * .1 * wetMask(vMapUv) * min(1., ga * 3.); \n  // iron specks like a speckled stoneware glaze: two sizes in loose clusters,\n  // each dark spot soft-edged with a warm halo where it bleeds into the glaze,\n  // the odd pale fleck, and fewer where the glaze pools thick\n  float spA = texture2D(bumpMap, vMapUv).a;\n  if (spA > .01) {\n    float cl = gNoise(vMapUv * vec2(26., 19.)) * .7 + gNoise(vMapUv * vec2(70., 50.)) * .3;\n    vec3 col = diffuseColor.rgb;\n    for (int L = 0; L < 2; L++) {\n      vec2 F = L == 0 ? vec2(260., 185.) : vec2(720., 510.);\n      float dens = L == 0 ? .035 : .07, rad = L == 0 ? .2 : .26;\n      vec2 sp = vMapUv * F, ip = floor(sp), fp = fract(sp);\n      float fade = clamp(1.5 - fwidth(sp.x) * 3., 0., 1.);\n      float h = gHash(ip + float(L) * 17.);\n      if (h > 1. - dens * (.2 + 1.8 * cl)) {\n        vec2 c = .25 + .5 * vec2(gHash(ip + 3.1), gHash(ip + 7.7));\n        float r = rad * (.45 + .9 * gHash(ip + 1.3));\n        float d = length((fp - c) * vec2(1., 1. + .3 * (gHash(ip + 5.5) - .5))) / r;\n        float dark = smoothstep(1., .45, d), halo = smoothstep(2.6, 1., d) * (1. - dark);\n        float pale = step(.88, gHash(ip + 9.2));\n        col = mix(col, col * vec3(.8, .68, .55), halo * .5 * spA * fade * (1. - pale));\n        col = mix(col, mix(vec3(.19, .11, .05), vec3(.9, .86, .78), pale), dark * spA * fade * mix(.95, .7, pale));\n      }\n    }\n    diffuseColor.rgb = col;\n  }\n  // frosty, frothy feathering where two glazes meet, fine enough to stay crisp\n  float fA = texture2D(clearcoatMap, vMapUv).a;\n  if (fA > .01) {\n    vec2 q = vMapUv * vec2(760., 540.);\n    float n = gNoise(q) * .45 + gNoise(q * .37 + 5.) * .35 + gNoise(vMapUv * vec2(160., 110.)) * .2;\n    float fade = clamp(1.6 - fwidth(q.x) * 1.2, 0., 1.);\n    float froth = mix(.4, smoothstep(.36, .8, n + (fA - .5) * .4), fade);\n    vec3 pale = mix(diffuseColor.rgb, vec3(.93, .91, .94), .55);\n    diffuseColor.rgb = mix(diffuseColor.rgb, pale, froth * fA * .75);\n  } }')
+    .replace('#include <map_fragment>', '#include <map_fragment>\n\t{ float ga = texture2D(bumpMap, vMapUv).z; diffuseColor.rgb *= 1. + (grainN(vMapUv, .12) - .5) * .06 * ga; float sk = streakN(vMapUv); diffuseColor.rgb *= 1. + (sk - .5) * .1 * wetMask(vMapUv) * min(1., ga * 3.); \n  // iron specks like a speckled stoneware glaze: two sizes in loose clusters,\n  // each dark spot soft-edged with a warm halo where it bleeds into the glaze,\n  // the odd pale fleck, and fewer where the glaze pools thick\n  float spA = texture2D(bumpMap, vMapUv).a;\n  if (spA > .01) {\n    float cl = gNoiseP(vMapUv * vec2(26., 19.), 26.) * .7 + gNoiseP(vMapUv * vec2(70., 50.), 70.) * .3;\n    vec3 col = diffuseColor.rgb;\n    for (int L = 0; L < 2; L++) {\n      vec2 F = L == 0 ? vec2(260., 185.) : vec2(720., 510.);\n      float dens = L == 0 ? .035 : .07, rad = L == 0 ? .2 : .26;\n      vec2 sp = vMapUv * F, ip = floor(sp), fp = fract(sp);\n      float fade = clamp(1.5 - fwidth(sp.x) * 3., 0., 1.);\n      float h = gHash(ip + float(L) * 17.);\n      if (h > 1. - dens * (.2 + 1.8 * cl)) {\n        vec2 c = .25 + .5 * vec2(gHash(ip + 3.1), gHash(ip + 7.7));\n        float r = rad * (.45 + .9 * gHash(ip + 1.3));\n        float d = length((fp - c) * vec2(1., 1. + .3 * (gHash(ip + 5.5) - .5))) / r;\n        float dark = smoothstep(1., .45, d), halo = smoothstep(2.6, 1., d) * (1. - dark);\n        float pale = step(.88, gHash(ip + 9.2));\n        col = mix(col, col * vec3(.8, .68, .55), halo * .5 * spA * fade * (1. - pale));\n        col = mix(col, mix(vec3(.19, .11, .05), vec3(.9, .86, .78), pale), dark * spA * fade * mix(.95, .7, pale));\n      }\n    }\n    diffuseColor.rgb = col;\n  }\n  // frosty, frothy feathering where two glazes meet, fine enough to stay crisp\n  float fA = texture2D(clearcoatMap, vMapUv).a;\n  if (fA > .01) {\n    vec2 q = vMapUv * vec2(760., 540.);\n    float n = gNoiseP(q, 760.) * .45 + gNoiseP(vec2(vMapUv.x * 281. + 5., q.y * .37 + 5.), 281.) * .35 + gNoiseP(vMapUv * vec2(160., 110.), 160.) * .2;\n    float fade = clamp(1.6 - fwidth(q.x) * 1.2, 0., 1.);\n    float froth = mix(.4, smoothstep(.36, .8, n + (fA - .5) * .4), fade);\n    vec3 pale = mix(diffuseColor.rgb, vec3(.93, .91, .94), .55);\n    diffuseColor.rgb = mix(diffuseColor.rgb, pale, froth * fA * .75);\n  } }')
     // hardening: a warm glow band sweeps up the outside and the inside as the clay sets
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t{ float hv = vMapUv.y < .5 ? vMapUv.y / .46 : (1. - vMapUv.y) / .46; hv += (gNoise(vec2(vMapUv.x*14., hv*6.)) - .5) * .06; float gl = exp(-pow((hv - hardF) / .085, 2.)); totalEmissiveRadiance += vec3(1., .66, .38) * gl * 1.4 * step(-.5, hardF); }')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t{ float hv = vMapUv.y < .5 ? vMapUv.y / .46 : (1. - vMapUv.y) / .46; hv += (gNoiseP(vec2(vMapUv.x*14., hv*6.), 14.) - .5) * .06; float gl = exp(-pow((hv - hardF) / .085, 2.)); totalEmissiveRadiance += vec3(1., .66, .38) * gl * 1.4 * step(-.5, hardF); }')
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t{ float sk = streakN(vMapUv); roughnessFactor = mix(roughnessFactor, roughnessFactor * (.55 + .9 * (1. - smoothstep(.45, .75, sk))), wetMask(vMapUv)); }');
 };
 const potMesh = new THREE.Mesh(potGeo, potMat); potMesh.castShadow = true; potMesh.receiveShadow = true; potMesh.frustumCulled = false;
@@ -2567,7 +2573,7 @@ Object.assign(rig.c, { ty: rig.ty + .6, dist: rig.dist * 1.25, yaw: rig.yaw - .3
 requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); setVeil(0, 1.8); });
 // test hook: advance game time without waiting for frames
 window.__clay = {
-  rig, camera, renderer, surfData, tot, SW, SH, Q, setDpr, qualityTick, rebuild() { geoDirty = true; texDirty = true; updatePotGeometry(); computeRowGeom(); frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .46, 0); }, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
+  rig, camera, renderer, hardU, look, spinner, setStage, surfData, tot, SW, SH, Q, setDpr, qualityTick, rebuild() { geoDirty = true; texDirty = true; updatePotGeometry(); computeRowGeom(); frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .46, 0); }, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
   jump(to = 'glaze', H = 2.6, bulge = .45) {
     setStage('throw'); tweens.length = 0;
     pot.H = H; pot.T = .2; pot.F = .3; pot.open = 1; pot.dome = .3; pot.wob = 0; pot.irr = .08; pot.lump = 0; pot.rimWave = .35; pot.depth = pot.H - pot.F;
@@ -2657,10 +2663,23 @@ async function shootPot(cam, n, cols, FR, angle) {
 }
 function potCam(el, size) {
   const cam = new THREE.PerspectiveCamera(24, 1, .1, 120);
-  const ctr = new THREE.Vector3(); wob.getWorldPosition(ctr); ctr.y += pot.H * .5;
+  // aim at the middle of the pot as it really is (its recorded height can disagree with the mesh)
+  potMesh.updateMatrixWorld(true); potGeo.computeBoundingBox();
+  const ctr = potGeo.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(potMesh.matrixWorld);
   const dir = camera.position.clone().sub(ctr); dir.y = 0; dir.normalize();
-  const dist = size * .58 / Math.tan(THREE.MathUtils.degToRad(12));
-  cam.position.copy(ctr).addScaledVector(dir, Math.cos(el) * dist); cam.position.y += Math.sin(el) * dist; cam.lookAt(ctr);
+  let dist = size * .58 / Math.tan(THREE.MathUtils.degToRad(12));
+  const place = () => { cam.position.copy(ctr).addScaledVector(dir, Math.cos(el) * dist); cam.position.y += Math.sin(el) * dist; cam.lookAt(ctr); cam.updateMatrixWorld(true); };
+  place();
+  // fit to the pot's real surface, not its height and width: seen from a little above, the near
+  // edge of a wide base drops below them and used to be cut off. Back off until every sampled
+  // point sits inside the frame with a little room
+  const pa = potGeo.attributes.position.array, v = new THREE.Vector3(); potMesh.updateMatrixWorld(true);
+  for (let it = 0; it < 6; it++) {
+    let m = 0;
+    for (let i = 0; i < pa.length; i += 3 * 5) { v.set(pa[i], pa[i + 1], pa[i + 2]).applyMatrix4(potMesh.matrixWorld).project(cam); m = Math.max(m, Math.abs(v.x), Math.abs(v.y)); }
+    if (m <= .95) break;
+    dist *= m / .93; place();
+  }
   return cam;
 }
 async function capturePot() {
@@ -3057,3 +3076,4 @@ $('#board').onclick = addToShelf;
     if (SHF.assets && SHF.me) document.body.classList.add('can-shelve');
   } catch (e) { console.warn('shelf off', e); }
 })();
+window.__clay && (window.__clay.capture = capturePot);
