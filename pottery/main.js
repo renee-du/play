@@ -1836,7 +1836,7 @@ const STAGE_STEP = { throw: 0, dry: 1, glaze: 1, fire: 2, done: 3 };
 const stepsEl = $('#steps');
 stepsEl.innerHTML = STEP_ICONS.map((s, i) => (i ? '<b></b>' : '') + `<i><svg viewBox="0 0 24 24">${s}</svg><svg class="ck" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7.6 12.4l3 3 5.8-6.4"/></svg></i>`).join('');
 /* a finished step turns into a filled seal with a check, and the line to the next one fills in */
-function updateSteps() { const n = STAGE_STEP[stage] ?? 0; [...stepsEl.querySelectorAll('i')].forEach((el, i) => { el.classList.toggle('done', i < n); el.classList.toggle('now', i === n); }); [...stepsEl.querySelectorAll('b')].forEach((el, i) => el.classList.toggle('done', i < n)); }
+function updateSteps() { const n = STAGE_STEP[stage] ?? 0; stepsEl.classList.toggle('dark', stage === 'fire'); [...stepsEl.querySelectorAll('i')].forEach((el, i) => { el.classList.toggle('done', i < n); el.classList.toggle('now', i === n); }); [...stepsEl.querySelectorAll('b')].forEach((el, i) => el.classList.toggle('done', i < n)); }
 const show = (el, on) => el.classList.toggle('hide', !on);
 
 const TOOLS = [
@@ -2718,7 +2718,7 @@ function renderShelf() {
         const b = document.createElement('button'); b.className = 'pc-pot'; b.setAttribute('aria-label', 'Turn this piece');
         const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = ''; img.src = blobURL(p.thumb);
         img.onerror = () => el.classList.add('gone');
-        b.appendChild(img); b.onclick = () => openPiece(p.pid);
+        b.appendChild(img); b.dataset.pid = p.pid; b.onclick = () => openPiece(p.pid);
         const lk = document.createElement('button'); lk.className = 'lk'; lk.setAttribute('aria-label', 'Like');
         lk.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.5c0 5.1-7 9.4-7 9.4z"/></svg><span></span>';
         lk.onclick = e => { e.stopPropagation(); toggleLike(p.pid); };
@@ -2807,10 +2807,14 @@ async function openPiece(pid) {
   clearTimeout(view.closeT); finishClose();
   shView.classList.add('loading'); shView.classList.remove('hide');
   const still = $('#shStill'); still.src = blobURL(p.thumb);
-  updateViewLike();
-  if (!blobURL(p.model)) return;
+  updateViewLike(); setDel(p);
+  shView.classList.remove('nomodel');
+  // no 3D model (or it fails to load): show the photo instead of spinning forever
+  const noModel = () => { if (tok === view.tok) { shView.classList.add('nomodel'); shView.classList.remove('loading'); } };
+  if (!blobURL(p.model)) return noModel();
   try {
-    const j = await (await fetch(blobURL(p.model))).json();
+    const res = await fetch(blobURL(p.model)); if (!res.ok) throw new Error('model ' + res.status);
+    const j = await res.json();
     const md = await unpackModel(j);
     if (tok !== view.tok) { md.g.dispose(); return; }
     disposeView(); viewLights();
@@ -2827,8 +2831,9 @@ async function openPiece(pid) {
     try { if (renderer.compileAsync) await renderer.compileAsync(vScene, vCam); } catch (e) { }
     if (tok !== view.tok) return;
     view.on = true; clipToCard(); document.body.classList.add('viewing');
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (tok === view.tok) shView.classList.remove('loading'); }));
-  } catch (e) { console.warn('piece', e); }
+    // let it settle for a few frames behind the card before it fades in, so it appears already turning smoothly
+    let fr = 0; const settle = () => { if (tok !== view.tok) return; if (++fr < 6) requestAnimationFrame(settle); else shView.classList.remove('loading'); }; requestAnimationFrame(settle);
+  } catch (e) { console.warn('piece', e); noModel(); }
 }
 function clipToCard() {
   const r = shCard.getBoundingClientRect(), W = innerWidth, H = innerHeight;
@@ -2865,6 +2870,29 @@ function updateViewLike() {
   const p = allPieces().find(q => q.pid === view.pid); if (!p) return;
   const b = $('#shLike'); b.classList.toggle('on', myLikes().includes(p.pid)); b.querySelector('span').textContent = p.likes ? String(p.likes) : '';
 }
+/* deleting: your own pieces, or any piece if you own the shelf. Two taps: the first asks */
+const shDel = $('#shDel');
+function setDel(p) {
+  const may = !!(SHF.db && p && (p.uid === SHF.me || SHF.owner));
+  shDel.hidden = !may; shDel.classList.remove('ask'); shDel.querySelector('span').textContent = '';
+  shDel.dataset.pid = may ? p.pid : ''; shDel.dataset.uid = may ? p.uid : '';
+}
+shDel.onclick = async e => {
+  e.stopPropagation(); const pid = shDel.dataset.pid, uid = shDel.dataset.uid; if (!pid || shDel.classList.contains('busy')) return;
+  if (!shDel.classList.contains('ask')) {
+    shDel.classList.add('ask'); shDel.querySelector('span').textContent = 'Delete';
+    clearTimeout(shDel._t); shDel._t = setTimeout(() => { shDel.classList.remove('ask'); shDel.querySelector('span').textContent = ''; }, 3500);
+    return;
+  }
+  clearTimeout(shDel._t); shDel.classList.add('busy');
+  try {
+    const ref = SHF.db.doc('shelf/' + uid), snap = await ref.get();
+    const items = (snap.exists ? (snap.data() || {}).items || [] : []).filter(it => it && it.pid !== pid);
+    await ref.set({ items });
+    SHF.people.set(uid, items); closePiece(); renderShelf();
+  } catch (err) { console.warn('delete', err); shDel.querySelector('span').textContent = 'Couldn’t delete'; }
+  finally { shDel.classList.remove('busy'); }
+};
 $('#shLike').onclick = e => { e.stopPropagation(); view.pid && toggleLike(view.pid); };
 $('#shViewClose').onclick = e => { e.stopPropagation(); closePiece(); };
 // drag the piece just as the pot is dragged on the wheel
@@ -2889,6 +2917,8 @@ $('#board').onclick = addToShelf;
     if (!db) return;
     SHF.db = db; SHF.assets = assets;
     SHF.me = user ? await user.id().catch(() => null) : null;
+    // the artifact's owner may take any piece down; everyone else only their own
+    SHF.owner = user && user.isOwner ? !!(await user.isOwner().catch(() => false)) : false;
     const t = setTimeout(() => { SHF.ready = true; }, 10000);
     db.collection('shelf').onSnapshot(qs => {
       clearTimeout(t); SHF.ready = true; SHF.people.clear();
