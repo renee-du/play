@@ -93,7 +93,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 #shFilter .fl{display:grid;text-align:left}#shFilter .fl>*{grid-area:1/1}#shFilter .fl i{font-style:normal;visibility:hidden}
 #shFilter svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s}
 #shFilter[aria-expanded=true] svg{transform:rotate(180deg)}
-#shMenu{position:absolute;top:calc(100% + 6px);left:0;right:0;box-sizing:border-box;padding:4px;border:1px solid rgba(74,59,48,.28);border-radius:12px;background:rgba(255,250,242,.94);box-shadow:none;display:flex;flex-direction:column;opacity:0;transform:translateY(-4px);pointer-events:none;transition:opacity .2s,transform .2s}
+#shMenu{position:absolute;top:calc(100% + 6px);left:0;right:0;box-sizing:border-box;padding:4px;border:1px solid rgba(74,59,48,.28);border-radius:12px;background:transparent;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:none;display:flex;flex-direction:column;opacity:0;transform:translateY(-4px);pointer-events:none;transition:opacity .2s,transform .2s}
 #shMenu.open{opacity:1;transform:none;pointer-events:auto}
 #shMenu button{border:0;background:none;font:inherit;font-size:14px;color:#3b2f26;text-align:left;padding:8px 10px;border-radius:8px;cursor:pointer;white-space:nowrap}
 #shMenu button:hover{background:rgba(120,90,60,.1)}
@@ -116,10 +116,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 .lk.on{color:#f0a3b5}.lk.on svg{fill:currentColor}
 .lk span:empty{display:none}
 #shView{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:transparent;transition:opacity .3s}
-#shView.hide{opacity:0;pointer-events:none}
+#shView.hide{opacity:0;pointer-events:none;transition:none}
+#shCard .spin{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2.5px solid rgba(74,59,48,.18);border-top-color:rgba(74,59,48,.7);animation:shspin .8s linear infinite;opacity:0;transition:opacity .2s;pointer-events:none}
+#shView.loading #shCard .spin{opacity:1;transition-delay:.15s}
+@keyframes shspin{to{transform:rotate(360deg)}}
 #shCard{position:relative;width:min(540px,88vw);height:min(600px,76vh);border-radius:24px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:18px;box-sizing:border-box;touch-action:none;cursor:grab;box-shadow:0 0 0 100vmax rgba(52,38,28,.42),0 0 0 1px rgba(255,250,240,.35) inset,0 40px 70px -30px rgba(30,18,10,.7)}
 #shCard:active{cursor:grabbing}
-#shCard{background:rgba(231,222,209,0);transition:background-color .4s ease,transform .3s cubic-bezier(.2,.8,.2,1)}#shView.loading #shCard{background:#e7ded1;transition:transform .3s cubic-bezier(.2,.8,.2,1)}#shView.hide #shCard{transform:scale(.97)}
+#shCard{background:rgba(231,222,209,0);transition:background-color .4s ease,transform .3s cubic-bezier(.2,.8,.2,1)}#shView.loading #shCard{background:#e7ded1;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
 body.viewing #c{z-index:9}
 #shStill{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);max-width:66%;max-height:66%;pointer-events:none;opacity:.9}
 #shStill{transition:opacity .4s ease}#shView:not(.loading) #shStill{opacity:0}
@@ -166,7 +169,7 @@ body.viewing #c{z-index:9}
   <div id="shRows"></div>
 
 </div>
-<div id="shView" class="hide"><div id="shCard"><img id="shStill" alt=""><button id="shViewClose" class="round" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button><button id="shLike" class="lk big" aria-label="Like"><svg viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.5c0 5.1-7 9.4-7 9.4z"/></svg><span></span></button></div></div>
+<div id="shView" class="hide"><div id="shCard"><img id="shStill" alt=""><div class="spin" aria-hidden="true"></div><button id="shViewClose" class="round" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button><button id="shLike" class="lk big" aria-label="Like"><svg viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.5c0 5.1-7 9.4-7 9.4z"/></svg><span></span></button></div></div>
 <div id="ghost"></div>
 <div id="flash"></div>
 <div id="veil"></div>

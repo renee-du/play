@@ -228,24 +228,36 @@ const sfx = (() => {
       src.connect(sl); sl.connect(slg); slg.connect(am);
       am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .32; g.connect(s); s.connect(wet);
       src.start(); sheenSrc.start(); lfo.start(); wob.start(); loops.squelch = { g, f: body, low: lowG, lfo }; }
-    // a loaded brush on bisque: a soft, wet, rounded swish (brown noise in the
-    // low mids), with only a whisper of bristle on top and a slow drag in the
-    // level, never a bright papery crackle
-    { const src = ctx.createBufferSource(); src.buffer = brownBuf; src.loop = true;
-      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = .55;
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500; lp.Q.value = .3;
-      const tip = ctx.createBufferSource(); tip.buffer = brownBuf; tip.loop = true; tip.playbackRate.value = 1.7;
-      const tf = ctx.createBiquadFilter(); tf.type = 'bandpass'; tf.frequency.value = 2200; tf.Q.value = .9; const tg = ctx.createGain(); tg.gain.value = .12;
-      const am = ctx.createGain(); am.gain.value = .85;
-      const lfo = ctx.createOscillator(); lfo.frequency.value = 2.2; const lg = ctx.createGain(); lg.gain.value = .15; lfo.connect(lg); lg.connect(am.gain);
+    // a loaded brush dragging over bisque. Steady filtered noise always reads as air, so this
+    // is built from contact instead: a dense stream of tiny bristle ticks (each a 1-2 ms burst,
+    // bunched as groups of bristles catch and let go) over a low, wet drag of paint, with no
+    // resonant bands at all, so nothing in it can whistle
+    { const sr = ctx.sampleRate, N = Math.floor(sr * 2.6), buf = ctx.createBuffer(1, N, sr), d = buf.getChannelData(0);
+      let env = .5, envT = .5, next = 0;
+      for (let i = 0; i < N; i++) {
+        if (i % 256 === 0) { if (Math.random() < .03) envT = .25 + Math.random() * .75; env += (envT - env) * .08; }
+        if (i >= next) {
+          const A = Math.pow(Math.random(), 2.2) * env * (Math.random() < .5 ? -1 : 1), tau = sr * (.0006 + Math.random() * .0012), L = Math.min(N - i, tau * 4 | 0);
+          for (let k = 0; k < L; k++) d[i + k] += A * Math.exp(-k / tau) * (Math.random() * 2 - 1);
+          next = i + Math.max(1, -Math.log(1 - Math.random()) * sr / (700 + 900 * env)) | 0;
+        }
+      }
+      // soften the ticks (one-pole low-pass ~3 kHz), then the wet drag underneath
+      let lp = 0, hp = 0, br = 0, slow = .5, slowT = .5; const kl = 1 - Math.exp(-2 * Math.PI * 3000 / sr), kh = 1 - Math.exp(-2 * Math.PI * 140 / sr), kb = 1 - Math.exp(-2 * Math.PI * 320 / sr);
+      for (let i = 0; i < N; i++) {
+        lp += (d[i] - lp) * kl; hp += (lp - hp) * kh;
+        if (i % 512 === 0) { if (Math.random() < .05) slowT = .3 + Math.random() * .7; } slow += (slowT - slow) * .0004;
+        br += ((Math.random() * 2 - 1) - br) * kb;
+        d[i] = (lp - hp) * 1.0 + br * 2.2 * slow;
+      }
+      // loop seam: crossfade the last 50 ms into the start
+      const X = Math.floor(sr * .05); for (let k = 0; k < X; k++) { const t = k / X; d[k] = d[k] * t + d[N - X + k] * (1 - t); }
+      let pk = 0; for (let i = 0; i < N - X; i++) pk = Math.max(pk, Math.abs(d[i])); for (let i = 0; i < N; i++) d[i] *= .9 / (pk || 1);
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.loopEnd = (N - X) / sr;
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = .4;
       const g = ctx.createGain(); g.gain.value = 0;
-      src.connect(f); f.connect(lp); lp.connect(am); tip.connect(tf); tf.connect(tg); tg.connect(am);
-      // glaze is liquid: a resonant band that wanders like paint sliding off the bristles
-      const sl = ctx.createBiquadFilter(); sl.type = 'bandpass'; sl.frequency.value = 900; sl.Q.value = 3.2; const slg = ctx.createGain(); slg.gain.value = .5;
-      const wob = ctx.createOscillator(); wob.frequency.value = 3.1; const wg = ctx.createGain(); wg.gain.value = 260; wob.connect(wg); wg.connect(sl.frequency);
-      src.connect(sl); sl.connect(slg); slg.connect(am);
-      am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .32; g.connect(s); s.connect(wet);
-      src.start(); tip.start(Math.random() * 2); lfo.start(); wob.start(); loops.brush = { g, f: lp, lfo, sl, wob }; }
+      src.connect(f); f.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .1; g.connect(s); s.connect(wet);
+      src.start(0, Math.random() * 2); loops.brush = { g, f, src }; }
     // glaze pour
     loops.pour = noiseLoop('bandpass', 1100, 3, wet, .3);
     // fire roar
@@ -328,10 +340,10 @@ const sfx = (() => {
     tone(f0 * .55, { a: .002, d: .05, vol: .06 * v, glide: .6, send: .1 });
     if (Math.random() < .25) burst({ type: 'bandpass', freq: 500 + Math.random() * 300, q: 9, a: .01, d: .07, vol: .05 * v, sweep: 1.9, send: .2, when: .03 });
   }
-  function crackle(a) {
+  function crackle(a, w = 0) {
     const n = 1 + Math.floor(Math.random() * 3);
-    for (let i = 0; i < n; i++) burst({ type: 'bandpass', freq: 1500 + Math.random() * 4000, q: 1.4, a: .0005, d: .004 + Math.random() * .012, vol: (.04 + Math.random() * .09) * a, send: .2, when: i * (.01 + Math.random() * .05) });
-    if (Math.random() < .15) { tone(180 + Math.random() * 220, { a: .002, d: .04, vol: .07 * a, glide: .5, send: .3 }); burst({ type: 'lowpass', freq: 700, d: .06, vol: .08 * a, send: .3 }); }
+    for (let i = 0; i < n; i++) burst({ type: 'bandpass', freq: 1500 + Math.random() * 4000, q: 1.4, a: .0005, d: .004 + Math.random() * .012, vol: (.04 + Math.random() * .09) * a, send: .2, when: w + i * (.01 + Math.random() * .05) });
+    if (Math.random() < .15) { tone(180 + Math.random() * 220, { a: .002, d: .04, vol: .07 * a, glide: .5, send: .3, when: w }); burst({ type: 'lowpass', freq: 700, d: .06, vol: .08 * a, send: .3, when: w }); }
   }
   const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
   const midi = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -397,18 +409,26 @@ const sfx = (() => {
       tone(82, { a: .02, d: .38, vol: .2, glide: 2.4, send: .05 });
     },
     splat() { burst({ freq: 1600 + Math.random() * 1200, q: 1.5, d: .06, vol: .08, send: .3 }); },
-    ping() { const f = 2400 + Math.random() * 3800; tone(f, { a: .001, d: .6 + Math.random() * .8, vol: .028, send: 1 }); tone(f * 1.51, { a: .001, d: .3, vol: .01, send: 1 }); },
-    chime(up = 0) { const base = 62 + up; [0, 4, 7, 12].forEach((s, i) => bell(base + s, .07, i * .09)); },
-    swell() { [50, 57, 62, 66, 69, 74, 78].forEach((m, i) => bell(m, .06, i * .13)); },
+    ping() {
+      // glaze crazing as the pot cools: a tiny, dry ceramic tink. Uneven overtones like a real
+      // fired body (not a pure sine), a click of a transient, short and barely any room
+      const f = 2600 + Math.random() * 2600, v = .012 + Math.random() * .01;
+      burst({ type: 'highpass', freq: 5000, q: .7, a: .0005, d: .006, vol: v * .8, send: .1 });
+      [[1, 1, .16], [2.32, .45, .09], [4.25, .22, .05], [6.63, .1, .03]].forEach(([r, g, d]) => tone(f * r * (1 + (Math.random() - .5) * .01), { a: .0008, d: d * (.7 + Math.random() * .6), vol: v * g, send: .18 }));
+    },
+    // the piece set down on the oak shelf: a soft, dull clay-on-wood knock, nothing tuned
+    chime() { tone(150 + Math.random() * 30, { a: .002, d: .14, vol: .22, glide: .8, send: .08 }); burst({ type: 'lowpass', freq: 900, q: .6, a: .001, d: .05, vol: .16, send: .06 }); burst({ type: 'bandpass', freq: 2300, q: 1, a: .001, d: .02, vol: .03, send: .05, when: .004 }); },
+    // the reveal: no jingle, just the last of the fire settling in a few quiet crackles
+    swell() { for (let i = 0; i < 5; i++) crackle(.25 + Math.random() * .2, .15 + i * (.25 + Math.random() * .35)); },
     whoosh() { burst({ type: 'bandpass', freq: 300, q: .7, a: .4, d: .9, vol: .25, sweep: 5, send: .7 }); },
     brush(a) {
       if (!ctx) return; a = clamp(a, 0, 1);
-      set(loops.brush.g.gain, a * .2, .1); set(loops.brush.f.frequency, 1000 + a * 900, .15); set(loops.brush.lfo.frequency, 1.6 + a * 2.4, .2);
-      set(loops.brush.wob.frequency, 2.4 + a * 3 + Math.random() * .8, .3); set(loops.brush.sl.frequency, 700 + a * 500 + Math.random() * 200, .2);
-      // little liquid glints as the loaded bristles drag: soft, rounded, never a slap
-      if (a > .25 && ctx.currentTime - lastSwish > .07 + Math.random() * .12) {
-        lastSwish = ctx.currentTime; const f0 = 600 + Math.random() * 700;
-        burst({ type: 'bandpass', freq: f0, q: 5, a: .006, d: .07, vol: .012 + a * .012, send: .45, sweep: 1.35 });
+      // faster strokes: louder, brighter, and the bristles tick past quicker
+      set(loops.brush.g.gain, a * .34, .06); set(loops.brush.f.frequency, 1500 + a * 3200, .1); set(loops.brush.src.playbackRate, .8 + a * .4, .15);
+      // the odd soft, sticky click of wet glaze letting go of the bristles: short and dull, never tuned
+      if (a > .3 && ctx.currentTime - lastSwish > .08 + Math.random() * .16) {
+        lastSwish = ctx.currentTime;
+        burst({ type: 'lowpass', freq: 700 + Math.random() * 700, q: .5, a: .002, d: .025 + Math.random() * .02, vol: .02 + a * .025, send: .08 });
       } },
     pop(size = 1) {
       // a soft round "bloop": a pip that rises on a pentatonic note, with a breath of air
@@ -2803,6 +2823,9 @@ async function openPiece(pid) {
     md.g.computeBoundingBox(); const bb = md.g.boundingBox, h = bb.max.y - bb.min.y, w = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
     const size = Math.max(h * 1.15, w * .95) + .6, cy = bb.min.y + h * .5;
     view.frame = { size, cy, h };
+    // compile its shaders off the main thread first, so the first frame doesn't hitch
+    try { if (renderer.compileAsync) await renderer.compileAsync(vScene, vCam); } catch (e) { }
+    if (tok !== view.tok) return;
     view.on = true; clipToCard(); document.body.classList.add('viewing');
     requestAnimationFrame(() => requestAnimationFrame(() => { if (tok === view.tok) shView.classList.remove('loading'); }));
   } catch (e) { console.warn('piece', e); }
@@ -2818,8 +2841,8 @@ function finishClose() {
   view.on = false; disposeView(); document.body.classList.remove('viewing'); canvas.style.clipPath = '';
 }
 function closePiece() {
-  view.tok++; view.pid = null; shView.classList.add('hide');
-  clearTimeout(view.closeT); view.closeT = setTimeout(finishClose, 320);
+  // just close: no fade, no waiting
+  view.tok++; view.pid = null; shView.classList.add('hide'); clearTimeout(view.closeT); finishClose();
 }
 /* called by the main loop while the shelf is open */
 const _rp = composer.passes[0];
@@ -2833,7 +2856,7 @@ function viewFrame(dt) {
   const dist = f.size * .8 / Math.tan(THREE.MathUtils.degToRad(15)) / Math.max(.2, Math.min(r.height, r.width) / H);
   vCam.position.set(0, f.cy + Math.sin(el) * dist, Math.cos(el) * dist); vCam.lookAt(0, f.cy - f.h * .04, 0);
   vCam.aspect = W / H; vCam.updateProjectionMatrix();
-  const sc = _rp.scene, ca = _rp.camera, bl = bloom.enabled; _rp.scene = vScene; _rp.camera = vCam; bloom.enabled = true;
+  const sc = _rp.scene, ca = _rp.camera, bl = bloom.enabled; _rp.scene = vScene; _rp.camera = vCam; bloom.enabled = false;   // bloom is the heaviest pass and barely shows on one lit pot
   composer.render();
   _rp.scene = sc; _rp.camera = ca; bloom.enabled = bl;
   return true;
