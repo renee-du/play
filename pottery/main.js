@@ -242,21 +242,25 @@ const sfx = (() => {
           next = i + Math.max(1, -Math.log(1 - Math.random()) * sr / (700 + 900 * env)) | 0;
         }
       }
-      // soften the ticks (one-pole low-pass ~3 kHz), then the wet drag underneath
-      let lp = 0, hp = 0, br = 0, slow = .5, slowT = .5; const kl = 1 - Math.exp(-2 * Math.PI * 3000 / sr), kh = 1 - Math.exp(-2 * Math.PI * 140 / sr), kb = 1 - Math.exp(-2 * Math.PI * 320 / sr);
+      // soften the ticks (one-pole low-pass ~2.2 kHz). Underneath, the drag of loaded bristles is
+      // stick-slip friction: short rasps 40-90 times a second, each a few ms of grain with a hard
+      // start. The low wet body only sounds inside those rasps, never as a free-running noise,
+      // because steady noise with slow swells is exactly what reads as wind
+      let lp = 0, hp = 0, br = 0, ras = 0, nextR = 0; const kl = 1 - Math.exp(-2 * Math.PI * 2200 / sr), kh = 1 - Math.exp(-2 * Math.PI * 160 / sr), kb = 1 - Math.exp(-2 * Math.PI * 600 / sr), rd = Math.exp(-1 / (sr * .006));
       for (let i = 0; i < N; i++) {
         lp += (d[i] - lp) * kl; hp += (lp - hp) * kh;
-        if (i % 512 === 0) { if (Math.random() < .05) slowT = .3 + Math.random() * .7; } slow += (slowT - slow) * .0004;
+        if (i >= nextR) { ras = .5 + Math.random() * .5; nextR = i + (sr / (40 + Math.random() * 50) | 0); }
+        ras *= rd;
         br += ((Math.random() * 2 - 1) - br) * kb;
-        d[i] = (lp - hp) * 1.0 + br * 2.2 * slow;
+        d[i] = (lp - hp) + br * 1.6 * ras;
       }
       // loop seam: crossfade the last 50 ms into the start
       const X = Math.floor(sr * .05); for (let k = 0; k < X; k++) { const t = k / X; d[k] = d[k] * t + d[N - X + k] * (1 - t); }
       let pk = 0; for (let i = 0; i < N - X; i++) pk = Math.max(pk, Math.abs(d[i])); for (let i = 0; i < N; i++) d[i] *= .9 / (pk || 1);
       const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.loopEnd = (N - X) / sr;
-      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = .4;
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1600; f.Q.value = .4;
       const g = ctx.createGain(); g.gain.value = 0;
-      src.connect(f); f.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .1; g.connect(s); s.connect(wet);
+      src.connect(f); f.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .05; g.connect(s); s.connect(wet);
       src.start(0, Math.random() * 2); loops.brush = { g, f, src }; }
     // glaze pour
     loops.pour = noiseLoop('bandpass', 1100, 3, wet, .3);
@@ -277,7 +281,7 @@ const sfx = (() => {
   }
   /* recorded-sounding takes rendered with earshot (sfx/); the synth versions
      above stay as the bed and as the fallback if a file can't load */
-  const SAMPLES = { dip: 2, plunge: 1, ignite: 1, wind: 1, fire: -1, crackle: -1 };
+  const SAMPLES = { dip: 2, plunge: 1, ignite: 1, fire: -1, crackle: -1 };
   const smp = {};
   function loadSamples() {
     for (const [name, n] of Object.entries(SAMPLES)) {
@@ -390,13 +394,28 @@ const sfx = (() => {
       if (Math.random() < a * (beds.crackle ? .08 : .3)) crackle(a);
     },
     ignite() { play('ignite', { gain: .7, rate: .8, send: .5 }); tone(46, { a: .03, d: 1.3, vol: .4, glide: .6, send: .4 }); burst({ type: 'lowpass', freq: 180, a: .22, d: 1.3, vol: .4, sweep: 6, send: .6 }); burst({ type: 'bandpass', freq: 600, q: .6, a: .35, d: .9, vol: .12, sweep: 3, send: .7, when: .1 }); },
-    dryWind() { const w = play('wind', { gain: 0, send: .5 }); if (w) { const t = ctx.currentTime; w.g.gain.setValueAtTime(0, t); w.g.gain.linearRampToValueAtTime(.55, t + 2); w.g.gain.linearRampToValueAtTime(0, t + 5.9); } burst({ type: 'bandpass', freq: 350, q: .5, a: 1.6, d: 3.4, vol: .13, sweep: 2.6, send: .9 }); burst({ type: 'bandpass', freq: 1800, q: .7, a: 2, d: 2.6, vol: .03, sweep: .6, send: 1, when: .4 }); },
-    tick() { burst({ type: 'highpass', freq: 4200, a: .0005, d: .006, vol: .035, send: .5 }); tone(2400 + Math.random() * 1600, { a: .001, d: .025, vol: .012, send: .6 }); },
+    // drying: no wind. The room goes quiet and the clay itself does the talking: a scatter of
+    // tiny dull ticks and the odd soft creak as it shrinks and stiffens
+    drySettle() {
+      if (!ctx) return;
+      for (let i = 0; i < 9; i++) { const w = .3 + Math.random() * 2.3;
+        burst({ type: 'lowpass', freq: 1400 + Math.random() * 1600, q: .5, a: .0008, d: .008 + Math.random() * .01, vol: .025 + Math.random() * .03, send: .25, when: w }); }
+      for (let i = 0; i < 2; i++) { const w = .8 + Math.random() * 1.6;
+        for (let k = 0; k < 5; k++) burst({ type: 'bandpass', freq: 500 + Math.random() * 500, q: .8, a: .001, d: .006, vol: .02, send: .2, when: w + k * (.012 + Math.random() * .02) }); }
+    },
+    tick() { burst({ type: 'lowpass', freq: 2600, q: .5, a: .0005, d: .007, vol: .03, send: .3 }); },
     plip(p = 1) { tone(900 * p * (1 + Math.random() * .3), { a: .002, d: .09, vol: .07, glide: 2.2, send: .6 }); },
     drop(p = 1) { tone(420 * p, { a: .002, d: .07, vol: .06, glide: .5, send: .5 }); burst({ freq: 2200, q: 2, d: .05, vol: .04, send: .4 }); },
     thud() { tone(70, { a: .004, d: .5, vol: .55, glide: .55, send: .2 }); burst({ type: 'lowpass', freq: 500, d: .25, vol: .35, send: .25 }); burst({ freq: 1500, q: .8, a: .01, d: .3, vol: .12, send: .5, when: .02 }); },
     tok() { tone(520, { a: .001, d: .06, vol: .12, glide: .7, send: .3 }); burst({ freq: 3000, q: 3, d: .02, vol: .05 }); },
-    zip() { burst({ freq: 900, q: 6, a: .02, d: .35, vol: .25, sweep: 4, send: .3 }); tone(1400, { type: 'sawtooth', a: .02, d: .3, vol: .02, glide: 1.6, send: .2 }); },
+    // the wire pulled through wet clay at the foot: a short, gritty drag (stick-slip grains,
+    // no tone, no sweep), then the soft give as the pot comes free
+    zip() {
+      if (!ctx) return;
+      burst({ type: 'bandpass', freq: 1100, q: .6, a: .03, d: .26, vol: .05, send: .15 });
+      for (let k = 0, t = 0; k < 22; k++) { t += .008 + Math.random() * .012; burst({ type: 'bandpass', freq: 800 + Math.random() * 900, q: .7, a: .001, d: .007, vol: .03 + Math.random() * .03, send: .12, when: t }); }
+      burst({ type: 'lowpass', freq: 260, q: .5, a: .004, d: .09, vol: .12, send: .1, when: .32 });
+    },
     shloop() {
       if (has('dip')) {
         play('dip', { gain: .5, rate: .75 + Math.random() * .15, send: .06 });
@@ -420,11 +439,10 @@ const sfx = (() => {
     chime() { tone(150 + Math.random() * 30, { a: .002, d: .14, vol: .22, glide: .8, send: .08 }); burst({ type: 'lowpass', freq: 900, q: .6, a: .001, d: .05, vol: .16, send: .06 }); burst({ type: 'bandpass', freq: 2300, q: 1, a: .001, d: .02, vol: .03, send: .05, when: .004 }); },
     // the reveal: no jingle, just the last of the fire settling in a few quiet crackles
     swell() { for (let i = 0; i < 5; i++) crackle(.25 + Math.random() * .2, .15 + i * (.25 + Math.random() * .35)); },
-    whoosh() { burst({ type: 'bandpass', freq: 300, q: .7, a: .4, d: .9, vol: .25, sweep: 5, send: .7 }); },
     brush(a) {
       if (!ctx) return; a = clamp(a, 0, 1);
       // faster strokes: louder, brighter, and the bristles tick past quicker
-      set(loops.brush.g.gain, a * .34, .06); set(loops.brush.f.frequency, 1500 + a * 3200, .1); set(loops.brush.src.playbackRate, .8 + a * .4, .15);
+      set(loops.brush.g.gain, a * .36, .05); set(loops.brush.f.frequency, 1100 + a * 1300, .1); set(loops.brush.src.playbackRate, .8 + a * .4, .15);
       // the odd soft, sticky click of wet glaze letting go of the bristles: short and dull, never tuned
       if (a > .3 && ctx.currentTime - lastSwish > .08 + Math.random() * .16) {
         lastSwish = ctx.currentTime;
@@ -1302,7 +1320,7 @@ function ring(u, v, rad, g, amount) {
     const a = a0 + k / n * TAU + (rnd() - .5) * .7, d = rad * (1.35 + rnd() * 1.1), rr0 = rad * (.08 + rnd() * .16);
     const j = clamp(Math.round(v * SH - .5), 0, SH - 1), colW = TAU * Math.max(rowR[j], .02);
     const du = Math.cos(a) * d / colW, dv = Math.sin(a) * d / (rowDs[j] * SH);
-    if (v + dv > .02 && v + dv < .46) dab(u + du, v + dv, Math.max(rr0, 1.2 * rowDs[j]), g, amount * .9, false);
+    if (v + dv > .02 && v + dv < .985 && (v < .46) === (v + dv < .46)) dab(u + du, v + dv, Math.max(rr0, 1.2 * rowDs[j]), g, amount * .9, false);
   }
 }
 function kiss(u, v, rad, g, amount) {
@@ -2010,7 +2028,7 @@ const ENTER = {
     const a0 = Math.atan2(STUDIO_KEY.z, STUDIO_KEY.x), r = Math.hypot(STUDIO_KEY.x, STUDIO_KEY.z);
     frame(pot.H * .5, pot.H + 2.2, maxR() * 2 + 3, .42, 0);
     wait(.4, () => {
-      sfx.whoosh(); sfx.dryWind();
+      sfx.drySettle();
       tween(2.6, (k, raw) => {
         if (raw > .2 && rnd() < .08) sfx.tick();
         const day = Math.sin(raw * Math.PI);
@@ -2244,7 +2262,7 @@ function blowBubble(delay = 0, spread = 1) {
     // print where the bubble actually touched, even though the pot has turned
     _sp.copy(b.to).project(camera);
     const hh = rayPot((_sp.x * .5 + .5) * innerWidth, (-_sp.y * .5 + .5) * innerHeight);
-    if (hh) { kiss(hh.u, clamp(hh.v, .02, .45), r * rr(.9, 1.2), g, rr(.16, .26)); texDirty = true; }
+    if (hh) { kiss(hh.u, clamp(hh.v, .02, .985), r * rr(.9, 1.2), g, rr(.16, .26)); texDirty = true; }
     sfx.pop(r * 8);
     for (let i = 0, n = 1 + (rnd() * 3 | 0); i < n; i++) { const a = rnd() * TAU, sp = rr(.2, .45); spawn({ x: b.to.x, y: b.to.y, z: b.to.z, vx: Math.cos(a) * sp + toCam.x * .3, vy: Math.sin(a) * sp * .6 + .25, vz: rr(-.15, .15) + toCam.z * .3, s: rr(.003, .007), c: GLAZES[g].rawC, g: .05, life: rr(.25, .4) }); }
   };
@@ -2531,7 +2549,7 @@ renderer.compile(scene, camera);
 requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); setVeil(0, 1.8); });
 // test hook: advance game time without waiting for frames
 window.__clay = {
-  rig, camera, surfData, tot, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
+  rig, camera, surfData, tot, SW, SH, rebuild() { geoDirty = true; texDirty = true; updatePotGeometry(); computeRowGeom(); frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .46, 0); }, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
   jump(to = 'glaze', H = 2.6, bulge = .45) {
     setStage('throw'); tweens.length = 0;
     pot.H = H; pot.T = .2; pot.F = .3; pot.open = 1; pot.dome = .3; pot.wob = 0; pot.irr = .08; pot.lump = 0; pot.rimWave = .35; pot.depth = pot.H - pot.F;
