@@ -228,37 +228,24 @@ const sfx = (() => {
       src.connect(sl); sl.connect(slg); slg.connect(am);
       am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .32; g.connect(s); s.connect(wet);
       src.start(); sheenSrc.start(); lfo.start(); wob.start(); loops.squelch = { g, f: body, low: lowG, lfo }; }
-    // a loaded brush dragging over bisque. Steady filtered noise always reads as air, so this
-    // is built from contact instead: a dense stream of tiny bristle ticks (each a 1-2 ms burst,
-    // bunched as groups of bristles catch and let go) over a low, wet drag of paint, with no
-    // resonant bands at all, so nothing in it can whistle
-    { const sr = ctx.sampleRate, N = Math.floor(sr * 2.6), buf = ctx.createBuffer(1, N, sr), d = buf.getChannelData(0);
-      let env = .5, envT = .5, next = 0;
+    // a soft loaded brush sweeping over bisque. Smooth noise reads as air and pulsed noise as a
+    // rasp, so this is "velvet" grain: thousands of tiny soft impulses a second (bristle tips
+    // brushing the surface), rounded off well below the hiss range and swelling only gently as
+    // bunches of bristles meet the clay. Nothing tuned, nothing pulsing, nothing bright
+    { const sr = ctx.sampleRate, N = Math.floor(sr * 3), buf = ctx.createBuffer(1, N, sr), d = buf.getChannelData(0);
+      let env = .7, envT = .7, next = 0;
       for (let i = 0; i < N; i++) {
-        if (i % 256 === 0) { if (Math.random() < .03) envT = .25 + Math.random() * .75; env += (envT - env) * .08; }
-        if (i >= next) {
-          const A = Math.pow(Math.random(), 2.2) * env * (Math.random() < .5 ? -1 : 1), tau = sr * (.0006 + Math.random() * .0012), L = Math.min(N - i, tau * 4 | 0);
-          for (let k = 0; k < L; k++) d[i + k] += A * Math.exp(-k / tau) * (Math.random() * 2 - 1);
-          next = i + Math.max(1, -Math.log(1 - Math.random()) * sr / (700 + 900 * env)) | 0;
-        }
+        if (i % 128 === 0) { if (Math.random() < .02) envT = .55 + Math.random() * .45; env += (envT - env) * .01; }
+        if (i >= next) { d[i] += Math.pow(Math.random(), 1.5) * env * (Math.random() < .5 ? -1 : 1); next = i + Math.max(1, -Math.log(1 - Math.random()) * sr / 2600) | 0; }
       }
-      // soften the ticks (one-pole low-pass ~2.2 kHz). Underneath, the drag of loaded bristles is
-      // stick-slip friction: short rasps 40-90 times a second, each a few ms of grain with a hard
-      // start. The low wet body only sounds inside those rasps, never as a free-running noise,
-      // because steady noise with slow swells is exactly what reads as wind
-      let lp = 0, hp = 0, br = 0, ras = 0, nextR = 0; const kl = 1 - Math.exp(-2 * Math.PI * 2200 / sr), kh = 1 - Math.exp(-2 * Math.PI * 160 / sr), kb = 1 - Math.exp(-2 * Math.PI * 600 / sr), rd = Math.exp(-1 / (sr * .006));
-      for (let i = 0; i < N; i++) {
-        lp += (d[i] - lp) * kl; hp += (lp - hp) * kh;
-        if (i >= nextR) { ras = .5 + Math.random() * .5; nextR = i + (sr / (40 + Math.random() * 50) | 0); }
-        ras *= rd;
-        br += ((Math.random() * 2 - 1) - br) * kb;
-        d[i] = (lp - hp) + br * 1.6 * ras;
-      }
+      // two gentle low-passes (~1.3 kHz, then ~1.8 kHz) and a high-pass at ~180 Hz: a soft, round "shhf"
+      let l1 = 0, l2 = 0, hp = 0; const k1 = 1 - Math.exp(-2 * Math.PI * 1300 / sr), k2 = 1 - Math.exp(-2 * Math.PI * 1800 / sr), kh = 1 - Math.exp(-2 * Math.PI * 180 / sr);
+      for (let i = 0; i < N; i++) { l1 += (d[i] - l1) * k1; l2 += (l1 - l2) * k2; hp += (l2 - hp) * kh; d[i] = l2 - hp; }
       // loop seam: crossfade the last 50 ms into the start
       const X = Math.floor(sr * .05); for (let k = 0; k < X; k++) { const t = k / X; d[k] = d[k] * t + d[N - X + k] * (1 - t); }
       let pk = 0; for (let i = 0; i < N - X; i++) pk = Math.max(pk, Math.abs(d[i])); for (let i = 0; i < N; i++) d[i] *= .9 / (pk || 1);
       const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.loopEnd = (N - X) / sr;
-      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1600; f.Q.value = .4;
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1200; f.Q.value = .3;
       const g = ctx.createGain(); g.gain.value = 0;
       src.connect(f); f.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .05; g.connect(s); s.connect(wet);
       src.start(0, Math.random() * 2); loops.brush = { g, f, src }; }
@@ -307,7 +294,7 @@ const sfx = (() => {
     const g = ctx.createGain(); g.gain.value = 0; src.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .25; g.connect(s); s.connect(wet);
     src.start(0, Math.random() * src.buffer.duration); beds[name] = { g };
   }
-  let lastSwish = 0, lastPop = 0;
+  let lastSwish = 0, lastPop = 0, brushA = 0;
   function noiseLoop(type, freq, q, out, send) {
     const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -441,12 +428,17 @@ const sfx = (() => {
     swell() { for (let i = 0; i < 5; i++) crackle(.25 + Math.random() * .2, .15 + i * (.25 + Math.random() * .35)); },
     brush(a) {
       if (!ctx) return; a = clamp(a, 0, 1);
-      // faster strokes: louder, brighter, and the bristles tick past quicker
-      set(loops.brush.g.gain, a * .36, .05); set(loops.brush.f.frequency, 1100 + a * 1300, .1); set(loops.brush.src.playbackRate, .8 + a * .4, .15);
-      // the odd soft, sticky click of wet glaze letting go of the bristles: short and dull, never tuned
-      if (a > .3 && ctx.currentTime - lastSwish > .08 + Math.random() * .16) {
-        lastSwish = ctx.currentTime;
-        burst({ type: 'lowpass', freq: 700 + Math.random() * 700, q: .5, a: .002, d: .025 + Math.random() * .02, vol: .02 + a * .025, send: .08 });
+      // a stroke starting: a soft swish in, then the drag follows the hand. Faster is a little
+      // louder and a little more open, but the top stays rounded off so it never gets hissy
+      const B = loops.brush, t = ctx.currentTime;
+      if (a > 0 && brushA === 0) { B.g.gain.cancelScheduledValues(t); B.g.gain.setValueAtTime(B.g.gain.value, t); B.g.gain.linearRampToValueAtTime(a * .42, t + .07); }
+      else set(B.g.gain, a * .36, a > brushA ? .07 : .14);
+      set(B.f.frequency, 800 + a * 900, .12); set(B.src.playbackRate, .9 + a * .2, .2);
+      brushA = a;
+      // now and then the soft, wet give of glaze leaving the bristles: low and dull
+      if (a > .35 && t - lastSwish > .15 + Math.random() * .25) {
+        lastSwish = t;
+        burst({ type: 'lowpass', freq: 450 + Math.random() * 300, q: .5, a: .006, d: .05 + Math.random() * .04, vol: .015 + a * .015, send: .1 });
       } },
     pop(size = 1) {
       // a soft round "bloop": a pip that rises on a pentatonic note, with a breath of air
