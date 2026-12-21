@@ -1,6 +1,7 @@
 // Still Life, Glass — the gallery: everyone's windows, their names and their likes.
 // One Durable Object (SQLite) holds it all, so likes count exactly and posts keep their order.
 import { DurableObject } from 'cloudflare:workers';
+import ADMIN_HTML from './admin-page.js';   // built from admin.html by build-admin.py
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,x-admin-key,x-owner-token', 'access-control-max-age': '86400' };
 const json = (d, s = 200, h = {}) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json', ...CORS, ...h } });
@@ -9,6 +10,9 @@ const MAX_IMG = 450 * 1024, PAGE = 24;
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    // the admin page lives only at a secret address (the ADMIN_PATH secret); it's linked from nowhere and every other address is 'not found'
+    if (req.method === 'GET' && env.ADMIN_PATH && new URL(req.url).pathname === '/' + env.ADMIN_PATH)
+      return new Response(ADMIN_HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'" } });
     const stub = env.GAL.get(env.GAL.idFromName('gallery'));
     return stub.handle(req.method, req.url, req.method === 'GET' || req.method === 'DELETE' ? null : await req.text(), req.headers.get('x-admin-key') || '', req.headers.get('cf-connecting-ip') || '', env.ADMIN_KEY || '', req.headers.get('x-owner-token') || '');
   },

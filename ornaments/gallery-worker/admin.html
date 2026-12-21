@@ -63,7 +63,7 @@ main{display:none;padding:4px 16px calc(env(safe-area-inset-bottom,0px) + 32px)}
   <button class="pill more" id="more" hidden>Load more</button>
 </main>
 <script>
-const API = 'https://stained-glass-gallery.reneedu.workers.dev', $ = id => document.getElementById(id);
+const API = location.origin, $ = id => document.getElementById(id);
 const store = { get: () => { try { return localStorage.getItem('orn-admin') || ''; } catch (e) { return ''; } }, set: v => { try { v ? localStorage.setItem('orn-admin', v) : localStorage.removeItem('orn-admin'); } catch (e) {} } };
 let KEY = '', next = 0, total = 0, loading = false;
 const fmt = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
