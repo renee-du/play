@@ -228,35 +228,26 @@ const sfx = (() => {
       src.connect(sl); sl.connect(slg); slg.connect(am);
       am.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .32; g.connect(s); s.connect(wet);
       src.start(); sheenSrc.start(); lfo.start(); wob.start(); loops.squelch = { g, f: body, low: lowG, lfo }; }
-    // a loaded brush dragging over bisque. Steady filtered noise always reads as air, so this
-    // is built from contact instead: a dense stream of tiny bristle ticks (each a 1-2 ms burst,
-    // bunched as groups of bristles catch and let go) over a low, wet drag of paint, with no
-    // resonant bands at all, so nothing in it can whistle
-    { const sr = ctx.sampleRate, N = Math.floor(sr * 2.6), buf = ctx.createBuffer(1, N, sr), d = buf.getChannelData(0);
-      let env = .5, envT = .5, next = 0;
+    // a soft loaded brush sweeping over bisque. Smooth noise reads as air and pulsed noise as a
+    // rasp, so this is "velvet" grain: thousands of tiny soft impulses a second (bristle tips
+    // brushing the surface), rounded off well below the hiss range and swelling only gently as
+    // bunches of bristles meet the clay. Nothing tuned, nothing pulsing, nothing bright
+    { const sr = ctx.sampleRate, N = Math.floor(sr * 3), buf = ctx.createBuffer(1, N, sr), d = buf.getChannelData(0);
+      let env = .7, envT = .7, next = 0;
       for (let i = 0; i < N; i++) {
-        if (i % 256 === 0) { if (Math.random() < .03) envT = .25 + Math.random() * .75; env += (envT - env) * .08; }
-        if (i >= next) {
-          const A = Math.pow(Math.random(), 2.2) * env * (Math.random() < .5 ? -1 : 1), tau = sr * (.0006 + Math.random() * .0012), L = Math.min(N - i, tau * 4 | 0);
-          for (let k = 0; k < L; k++) d[i + k] += A * Math.exp(-k / tau) * (Math.random() * 2 - 1);
-          next = i + Math.max(1, -Math.log(1 - Math.random()) * sr / (700 + 900 * env)) | 0;
-        }
+        if (i % 128 === 0) { if (Math.random() < .02) envT = .55 + Math.random() * .45; env += (envT - env) * .01; }
+        if (i >= next) { d[i] += Math.pow(Math.random(), 1.5) * env * (Math.random() < .5 ? -1 : 1); next = i + Math.max(1, -Math.log(1 - Math.random()) * sr / 2600) | 0; }
       }
-      // soften the ticks (one-pole low-pass ~3 kHz), then the wet drag underneath
-      let lp = 0, hp = 0, br = 0, slow = .5, slowT = .5; const kl = 1 - Math.exp(-2 * Math.PI * 3000 / sr), kh = 1 - Math.exp(-2 * Math.PI * 140 / sr), kb = 1 - Math.exp(-2 * Math.PI * 320 / sr);
-      for (let i = 0; i < N; i++) {
-        lp += (d[i] - lp) * kl; hp += (lp - hp) * kh;
-        if (i % 512 === 0) { if (Math.random() < .05) slowT = .3 + Math.random() * .7; } slow += (slowT - slow) * .0004;
-        br += ((Math.random() * 2 - 1) - br) * kb;
-        d[i] = (lp - hp) * 1.0 + br * 2.2 * slow;
-      }
+      // two gentle low-passes (~1.3 kHz, then ~1.8 kHz) and a high-pass at ~180 Hz: a soft, round "shhf"
+      let l1 = 0, l2 = 0, hp = 0; const k1 = 1 - Math.exp(-2 * Math.PI * 1300 / sr), k2 = 1 - Math.exp(-2 * Math.PI * 1800 / sr), kh = 1 - Math.exp(-2 * Math.PI * 180 / sr);
+      for (let i = 0; i < N; i++) { l1 += (d[i] - l1) * k1; l2 += (l1 - l2) * k2; hp += (l2 - hp) * kh; d[i] = l2 - hp; }
       // loop seam: crossfade the last 50 ms into the start
       const X = Math.floor(sr * .05); for (let k = 0; k < X; k++) { const t = k / X; d[k] = d[k] * t + d[N - X + k] * (1 - t); }
       let pk = 0; for (let i = 0; i < N - X; i++) pk = Math.max(pk, Math.abs(d[i])); for (let i = 0; i < N; i++) d[i] *= .9 / (pk || 1);
       const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.loopEnd = (N - X) / sr;
-      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = .4;
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1200; f.Q.value = .3;
       const g = ctx.createGain(); g.gain.value = 0;
-      src.connect(f); f.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .1; g.connect(s); s.connect(wet);
+      src.connect(f); f.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .05; g.connect(s); s.connect(wet);
       src.start(0, Math.random() * 2); loops.brush = { g, f, src }; }
     // glaze pour
     loops.pour = noiseLoop('bandpass', 1100, 3, wet, .3);
@@ -277,7 +268,7 @@ const sfx = (() => {
   }
   /* recorded-sounding takes rendered with earshot (sfx/); the synth versions
      above stay as the bed and as the fallback if a file can't load */
-  const SAMPLES = { dip: 2, plunge: 1, ignite: 1, wind: 1, fire: -1, crackle: -1 };
+  const SAMPLES = { dip: 2, plunge: 1, ignite: 1, fire: -1, crackle: -1 };
   const smp = {};
   function loadSamples() {
     for (const [name, n] of Object.entries(SAMPLES)) {
@@ -303,7 +294,7 @@ const sfx = (() => {
     const g = ctx.createGain(); g.gain.value = 0; src.connect(g); g.connect(dry); const s = ctx.createGain(); s.gain.value = .25; g.connect(s); s.connect(wet);
     src.start(0, Math.random() * src.buffer.duration); beds[name] = { g };
   }
-  let lastSwish = 0, lastPop = 0;
+  let lastSwish = 0, lastPop = 0, brushA = 0;
   function noiseLoop(type, freq, q, out, send) {
     const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -390,13 +381,28 @@ const sfx = (() => {
       if (Math.random() < a * (beds.crackle ? .08 : .3)) crackle(a);
     },
     ignite() { play('ignite', { gain: .7, rate: .8, send: .5 }); tone(46, { a: .03, d: 1.3, vol: .4, glide: .6, send: .4 }); burst({ type: 'lowpass', freq: 180, a: .22, d: 1.3, vol: .4, sweep: 6, send: .6 }); burst({ type: 'bandpass', freq: 600, q: .6, a: .35, d: .9, vol: .12, sweep: 3, send: .7, when: .1 }); },
-    dryWind() { const w = play('wind', { gain: 0, send: .5 }); if (w) { const t = ctx.currentTime; w.g.gain.setValueAtTime(0, t); w.g.gain.linearRampToValueAtTime(.55, t + 2); w.g.gain.linearRampToValueAtTime(0, t + 5.9); } burst({ type: 'bandpass', freq: 350, q: .5, a: 1.6, d: 3.4, vol: .13, sweep: 2.6, send: .9 }); burst({ type: 'bandpass', freq: 1800, q: .7, a: 2, d: 2.6, vol: .03, sweep: .6, send: 1, when: .4 }); },
-    tick() { burst({ type: 'highpass', freq: 4200, a: .0005, d: .006, vol: .035, send: .5 }); tone(2400 + Math.random() * 1600, { a: .001, d: .025, vol: .012, send: .6 }); },
+    // drying: no wind. The room goes quiet and the clay itself does the talking: a scatter of
+    // tiny dull ticks and the odd soft creak as it shrinks and stiffens
+    drySettle() {
+      if (!ctx) return;
+      for (let i = 0; i < 9; i++) { const w = .3 + Math.random() * 2.3;
+        burst({ type: 'lowpass', freq: 1400 + Math.random() * 1600, q: .5, a: .0008, d: .008 + Math.random() * .01, vol: .025 + Math.random() * .03, send: .25, when: w }); }
+      for (let i = 0; i < 2; i++) { const w = .8 + Math.random() * 1.6;
+        for (let k = 0; k < 5; k++) burst({ type: 'bandpass', freq: 500 + Math.random() * 500, q: .8, a: .001, d: .006, vol: .02, send: .2, when: w + k * (.012 + Math.random() * .02) }); }
+    },
+    tick() { burst({ type: 'lowpass', freq: 2600, q: .5, a: .0005, d: .007, vol: .03, send: .3 }); },
     plip(p = 1) { tone(900 * p * (1 + Math.random() * .3), { a: .002, d: .09, vol: .07, glide: 2.2, send: .6 }); },
     drop(p = 1) { tone(420 * p, { a: .002, d: .07, vol: .06, glide: .5, send: .5 }); burst({ freq: 2200, q: 2, d: .05, vol: .04, send: .4 }); },
     thud() { tone(70, { a: .004, d: .5, vol: .55, glide: .55, send: .2 }); burst({ type: 'lowpass', freq: 500, d: .25, vol: .35, send: .25 }); burst({ freq: 1500, q: .8, a: .01, d: .3, vol: .12, send: .5, when: .02 }); },
     tok() { tone(520, { a: .001, d: .06, vol: .12, glide: .7, send: .3 }); burst({ freq: 3000, q: 3, d: .02, vol: .05 }); },
-    zip() { burst({ freq: 900, q: 6, a: .02, d: .35, vol: .25, sweep: 4, send: .3 }); tone(1400, { type: 'sawtooth', a: .02, d: .3, vol: .02, glide: 1.6, send: .2 }); },
+    // the wire pulled through wet clay at the foot: a short, gritty drag (stick-slip grains,
+    // no tone, no sweep), then the soft give as the pot comes free
+    zip() {
+      if (!ctx) return;
+      burst({ type: 'bandpass', freq: 1100, q: .6, a: .03, d: .26, vol: .05, send: .15 });
+      for (let k = 0, t = 0; k < 22; k++) { t += .008 + Math.random() * .012; burst({ type: 'bandpass', freq: 800 + Math.random() * 900, q: .7, a: .001, d: .007, vol: .03 + Math.random() * .03, send: .12, when: t }); }
+      burst({ type: 'lowpass', freq: 260, q: .5, a: .004, d: .09, vol: .12, send: .1, when: .32 });
+    },
     shloop() {
       if (has('dip')) {
         play('dip', { gain: .5, rate: .75 + Math.random() * .15, send: .06 });
@@ -420,15 +426,19 @@ const sfx = (() => {
     chime() { tone(150 + Math.random() * 30, { a: .002, d: .14, vol: .22, glide: .8, send: .08 }); burst({ type: 'lowpass', freq: 900, q: .6, a: .001, d: .05, vol: .16, send: .06 }); burst({ type: 'bandpass', freq: 2300, q: 1, a: .001, d: .02, vol: .03, send: .05, when: .004 }); },
     // the reveal: no jingle, just the last of the fire settling in a few quiet crackles
     swell() { for (let i = 0; i < 5; i++) crackle(.25 + Math.random() * .2, .15 + i * (.25 + Math.random() * .35)); },
-    whoosh() { burst({ type: 'bandpass', freq: 300, q: .7, a: .4, d: .9, vol: .25, sweep: 5, send: .7 }); },
     brush(a) {
       if (!ctx) return; a = clamp(a, 0, 1);
-      // faster strokes: louder, brighter, and the bristles tick past quicker
-      set(loops.brush.g.gain, a * .34, .06); set(loops.brush.f.frequency, 1500 + a * 3200, .1); set(loops.brush.src.playbackRate, .8 + a * .4, .15);
-      // the odd soft, sticky click of wet glaze letting go of the bristles: short and dull, never tuned
-      if (a > .3 && ctx.currentTime - lastSwish > .08 + Math.random() * .16) {
-        lastSwish = ctx.currentTime;
-        burst({ type: 'lowpass', freq: 700 + Math.random() * 700, q: .5, a: .002, d: .025 + Math.random() * .02, vol: .02 + a * .025, send: .08 });
+      // a stroke starting: a soft swish in, then the drag follows the hand. Faster is a little
+      // louder and a little more open, but the top stays rounded off so it never gets hissy
+      const B = loops.brush, t = ctx.currentTime;
+      if (a > 0 && brushA === 0) { B.g.gain.cancelScheduledValues(t); B.g.gain.setValueAtTime(B.g.gain.value, t); B.g.gain.linearRampToValueAtTime(a * .42, t + .07); }
+      else set(B.g.gain, a * .36, a > brushA ? .07 : .14);
+      set(B.f.frequency, 800 + a * 900, .12); set(B.src.playbackRate, .9 + a * .2, .2);
+      brushA = a;
+      // now and then the soft, wet give of glaze leaving the bristles: low and dull
+      if (a > .35 && t - lastSwish > .15 + Math.random() * .25) {
+        lastSwish = t;
+        burst({ type: 'lowpass', freq: 450 + Math.random() * 300, q: .5, a: .006, d: .05 + Math.random() * .04, vol: .015 + a * .015, send: .1 });
       } },
     pop(size = 1) {
       // a soft round "bloop": a pip that rises on a pentatonic note, with a breath of air
@@ -1302,7 +1312,7 @@ function ring(u, v, rad, g, amount) {
     const a = a0 + k / n * TAU + (rnd() - .5) * .7, d = rad * (1.35 + rnd() * 1.1), rr0 = rad * (.08 + rnd() * .16);
     const j = clamp(Math.round(v * SH - .5), 0, SH - 1), colW = TAU * Math.max(rowR[j], .02);
     const du = Math.cos(a) * d / colW, dv = Math.sin(a) * d / (rowDs[j] * SH);
-    if (v + dv > .02 && v + dv < .46) dab(u + du, v + dv, Math.max(rr0, 1.2 * rowDs[j]), g, amount * .9, false);
+    if (v + dv > .02 && v + dv < .985 && (v < .46) === (v + dv < .46)) dab(u + du, v + dv, Math.max(rr0, 1.2 * rowDs[j]), g, amount * .9, false);
   }
 }
 function kiss(u, v, rad, g, amount) {
@@ -1816,7 +1826,11 @@ const _sp = new THREE.Vector3();
 function sp(x, y) { camRight(); _sp.copy(_right).multiplyScalar(x); _sp.y = y + wob.position.y + spinner.position.y; _sp.project(camera); return { x: (_sp.x * .5 + .5) * innerWidth, y: (-_sp.y * .5 + .5) * innerHeight }; }
 function fitDist(h, w) { const t = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); return Math.max(h / (2 * t), w / (2 * t * camera.aspect)) * 1.12; }
 function maxR() { let m = 0; for (let i = 0; i < N; i++) m = Math.max(m, pot.R[i]); return m; }
-function frame(ty, h, w, pitch, yaw = 0, k = 1) { rig.ty = ty; rig.dist = fitDist(h, w) * k; rig.pitch = pitch; rig.yaw = yaw; }
+function frame(ty, h, w, pitch, yaw = 0, k = 1) { rig.ty = ty; lastFit = [h, w, k]; rig.dist = fitDist(h, w) * k; rig.pitch = pitch; rig.yaw = yaw; }
+// the fit depends on the window's shape: refit the distance when it changes, so a rotated
+// phone or a resized window never leaves the pot cropped by the old aspect
+let lastFit = null;
+addEventListener('resize', () => { if (lastFit) rig.dist = fitDist(lastFit[0], lastFit[1]) * lastFit[2]; });
 /* the u on the pot's surface that currently faces the camera */
 function frontU() { const yaw = Math.atan2(camera.position.x, camera.position.z); return (((yaw - spinner.rotation.y) / TAU) % 1 + 1) % 1; }
 
@@ -2010,7 +2024,7 @@ const ENTER = {
     const a0 = Math.atan2(STUDIO_KEY.z, STUDIO_KEY.x), r = Math.hypot(STUDIO_KEY.x, STUDIO_KEY.z);
     frame(pot.H * .5, pot.H + 2.2, maxR() * 2 + 3, .42, 0);
     wait(.4, () => {
-      sfx.whoosh(); sfx.dryWind();
+      sfx.drySettle();
       tween(2.6, (k, raw) => {
         if (raw > .2 && rnd() < .08) sfx.tick();
         const day = Math.sin(raw * Math.PI);
@@ -2244,7 +2258,7 @@ function blowBubble(delay = 0, spread = 1) {
     // print where the bubble actually touched, even though the pot has turned
     _sp.copy(b.to).project(camera);
     const hh = rayPot((_sp.x * .5 + .5) * innerWidth, (-_sp.y * .5 + .5) * innerHeight);
-    if (hh) { kiss(hh.u, clamp(hh.v, .02, .45), r * rr(.9, 1.2), g, rr(.16, .26)); texDirty = true; }
+    if (hh) { kiss(hh.u, clamp(hh.v, .02, .985), r * rr(.9, 1.2), g, rr(.16, .26)); texDirty = true; }
     sfx.pop(r * 8);
     for (let i = 0, n = 1 + (rnd() * 3 | 0); i < n; i++) { const a = rnd() * TAU, sp = rr(.2, .45); spawn({ x: b.to.x, y: b.to.y, z: b.to.z, vx: Math.cos(a) * sp + toCam.x * .3, vy: Math.sin(a) * sp * .6 + .25, vz: rr(-.15, .15) + toCam.z * .3, s: rr(.003, .007), c: GLAZES[g].rawC, g: .05, life: rr(.25, .4) }); }
   };
@@ -2334,9 +2348,14 @@ function fireStep(dt) {
       // hug an outer envelope (mostly the widest part), so a narrow waist never
       // bends the tongues sideways and smears them into streaks
       const rad = (lerp((yc(y - .35) + yc(y) * 2 + yc(y + .35)) * .25, mR, .75) + .18) * u.r * (1 - .55 * curl);
+      // stay inside the splash pan: on a wide plate the tongues otherwise start beyond its wall,
+      // and the wall slices every base off along one straight line. Soft limit, leaning out as
+      // they rise past the lip, so the path never kinks
+      const lim = 3.2 + 1.1 * Math.max(0, y - .05), sk = .3;
+      const radC = .5 * (rad + lim - Math.sqrt((rad - lim) * (rad - lim) + sk * sk));   // smooth min
       const ang = u.a + spinA * u.sp * .5 + sv * tw
         + Math.sin(time * 3.1 * u.sp + sv * 5 + u.ph) * .12 * sv;       // flutter
-      return out.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+      return out.set(Math.cos(ang) * radC, y, Math.sin(ang) * radC);
     };
     let plen = 0; pathAt(0, P1);
     for (let k = 1; k <= 12; k++) { pathAt(k / 12, P0); plen += P0.distanceTo(P1); P1.copy(P0); }
@@ -2531,7 +2550,7 @@ renderer.compile(scene, camera);
 requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); setVeil(0, 1.8); });
 // test hook: advance game time without waiting for frames
 window.__clay = {
-  rig, camera, surfData, tot, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
+  rig, camera, surfData, tot, SW, SH, rebuild() { geoDirty = true; texDirty = true; updatePotGeometry(); computeRowGeom(); frame(pot.H * .5, pot.H + 1.6, maxR() * 2 + 2.4, .46, 0); }, advance(sec, step = 1 / 30) { for (let t = 0; t < sec; t += step) update(step); }, get stage() { return stage; }, pot, GS, get S() { return S; }, sp, setTool, setGlaze, Rat, maxR, frontU,
   jump(to = 'glaze', H = 2.6, bulge = .45) {
     setStage('throw'); tweens.length = 0;
     pot.H = H; pot.T = .2; pot.F = .3; pot.open = 1; pot.dome = .3; pot.wob = 0; pot.irr = .08; pot.lump = 0; pot.rimWave = .35; pot.depth = pot.H - pot.F;
@@ -2554,7 +2573,7 @@ window.__clay = {
    likes/<user> {pids:[...]}; images go through artifact assets.
    ========================================================================== */
 const SPIN_N = 36, SPIN_COLS = 6, SPIN_S = 448;
-const SHF = { db: null, assets: null, me: null, people: new Map(), likes: new Map(), mine: [], open: false, sort: 'recent', ready: false, saving: false, shelvedPot: false, focus: null };
+const SHF = { db: null, assets: null, me: null, people: new Map(), likes: new Map(), mine: [], open: false, sort: 'recent', ready: false, status: 'loading', saving: false, shelvedPot: false, focus: null };
 const shelfEl = $('#shelf'), shRows = $('#shRows'), shCount = $('#shCount'), shView = $('#shView');
 const ID_OK = /^[A-Za-z0-9_-]{6,80}$/;
 // the public site keeps its shelf on a small Cloudflare Worker (pottery/server/); inside a
@@ -2675,7 +2694,9 @@ async function unpackModel(j) {
 
 /* ---------- saving ---------- */
 async function addToShelf() {
-  if (!SHF.ready || !SHF.assets || SHF.saving || SHF.shelvedPot) { if (SHF.shelvedPot) openShelf(); return; }
+  if (SHF.saving) return;
+  if (SHF.shelvedPot) { openShelf(); return; }
+  if (!SHF.assets) { shelfFail(); return; }
   SHF.saving = true; const btn = $('#board'), lab = btn.querySelector('span'); btn.classList.add('busy'); if (lab) lab.textContent = 'Adding…';
   try {
     const cap = await capturePot();
@@ -2691,8 +2712,15 @@ async function addToShelf() {
     btn.classList.remove('busy'); btn.classList.add('on'); if (lab) lab.textContent = 'Added to Shelf';
     openShelf();
   } catch (e) {
-    console.warn('shelf', e); btn.classList.remove('on', 'busy'); if (lab) lab.textContent = 'Add to Shelf';
+    console.warn('shelf', e); btn.classList.remove('on', 'busy'); shelfFail();
   } finally { SHF.saving = false; }
+}
+// say so when the shelf can't take the piece, then offer the button again
+let failT = 0;
+function shelfFail() {
+  const lab = $('#board span'); if (!lab) return;
+  lab.textContent = 'Couldn\u2019t reach the shelf'; clearTimeout(failT);
+  failT = setTimeout(() => { if (!SHF.shelvedPot && !SHF.saving) lab.textContent = 'Add to Shelf'; }, 2600);
 }
 
 /* ---------- the shelf view ---------- */
@@ -2739,6 +2767,12 @@ function renderShelf() {
     row.append(items, plank); frag.appendChild(row);
   }
   shCache = nextCache;
+  if (!list.length) {
+    const em = document.createElement('div'); em.className = 'sh-empty';
+    em.textContent = SHF.status === 'off' ? 'The shelf can\u2019t be reached right now. Try again in a moment.'
+      : SHF.status === 'loading' ? 'Loading the shelf\u2026' : 'Nothing on the shelf yet. Finish a piece and add it here.';
+    frag.appendChild(em);
+  }
   const top = shRows.scrollTop; shRows.replaceChildren(frag); shRows.scrollTop = top;
   if (SHF.focus) { const el = shCache.get(SHF.focus); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => el.classList.remove('new'), 2400); } SHF.focus = null; }
   if (view.pid) updateViewLike();
@@ -2755,8 +2789,10 @@ async function toggleLike(pid) {
 }
 
 function openShelf() {
-  if (!SHF.ready) return;
-  SHF.open = true; shelfEl.classList.remove('hide'); shelfEl.setAttribute('aria-hidden', 'false'); if (SHF.refresh) SHF.refresh().catch(() => { });
+  // open straight away even while it is still loading or the server is unreachable: the shelf
+  // says so itself, rather than the button silently doing nothing
+  SHF.open = true; shelfEl.classList.remove('hide'); shelfEl.setAttribute('aria-hidden', 'false');
+  if (SHF.refresh) SHF.refresh().catch(() => { SHF.status = 'off'; renderShelf(); });
   document.body.classList.add('shelving'); renderShelf();
 }
 function closeShelf() {
@@ -2772,7 +2808,7 @@ for (const b of shMenu.querySelectorAll('[data-sort]')) b.onclick = () => {
   shRows.scrollTop = 0; renderShelf();
 };
 shelfEl.addEventListener('click', e => { if (!shMenu.contains(e.target)) { shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false); } });
-addEventListener('keydown', e => { if (e.key === 'Escape' && SHF.open) { view.pid ? closePiece() : closeShelf(); } });
+addEventListener('keydown', e => { if (e.key !== 'Escape' || !SHF.open) return; if (shMenu.classList.contains('open')) { shMenu.classList.remove('open'); shFilter.setAttribute('aria-expanded', false); return; } view.pid ? closePiece() : closeShelf(); });
 
 /* ---------- turning a piece by hand ----------
    The piece is rebuilt in 3D and drawn by the game's own renderer, material
@@ -2974,8 +3010,8 @@ $('#board').onclick = addToShelf;
       blobBase = SHELF_API + '/blob/';
       const { db, assets, me } = await publicShelf(SHELF_API);
       SHF.db = db; SHF.assets = assets; SHF.me = me;
-      const t = setTimeout(() => { SHF.ready = true; }, 10000);
-      db.collection('shelf').onSnapshot(qs => { clearTimeout(t); SHF.ready = true; SHF.people.clear(); for (const d of qs.docs) SHF.people.set(d.id, d.data().items || []); renderShelf(); }, e => { clearTimeout(t); console.warn('shelf read', e); });
+      const t = setTimeout(() => { SHF.ready = true; if (SHF.status === 'loading') { SHF.status = 'off'; renderShelf(); } }, 10000);
+      db.collection('shelf').onSnapshot(qs => { clearTimeout(t); SHF.ready = true; SHF.status = 'ok'; SHF.people.clear(); for (const d of qs.docs) SHF.people.set(d.id, d.data().items || []); renderShelf(); }, e => { clearTimeout(t); SHF.ready = true; SHF.status = 'off'; renderShelf(); console.warn('shelf read', e); });
       db.collection('likes').onSnapshot(qs => { SHF.likes.clear(); for (const d of qs.docs) SHF.likes.set(d.id, d.data().pids || []); renderShelf(); }, () => { });
       $('#shelfBtn').classList.remove('hide'); document.body.classList.add('can-shelve');
     } catch (e) { console.warn('shelf off', e); }
@@ -2988,12 +3024,12 @@ $('#board').onclick = addToShelf;
     SHF.me = user ? await user.id().catch(() => null) : null;
     // the artifact's owner may take any piece down; everyone else only their own
     SHF.owner = user && user.isOwner ? !!(await user.isOwner().catch(() => false)) : false;
-    const t = setTimeout(() => { SHF.ready = true; }, 10000);
+    const t = setTimeout(() => { SHF.ready = true; if (SHF.status === 'loading') { SHF.status = 'off'; renderShelf(); } }, 10000);
     db.collection('shelf').onSnapshot(qs => {
-      clearTimeout(t); SHF.ready = true; SHF.people.clear();
+      clearTimeout(t); SHF.ready = true; SHF.status = 'ok'; SHF.people.clear();
       for (const d of qs.docs) { const v = d.data() || {}; SHF.people.set(d.id, Array.isArray(v.items) ? v.items : []); }
       renderShelf();
-    }, e => { clearTimeout(t); SHF.ready = true; console.warn('shelf read', e); });
+    }, e => { clearTimeout(t); SHF.ready = true; SHF.status = 'off'; renderShelf(); console.warn('shelf read', e); });
     db.collection('likes').onSnapshot(qs => {
       SHF.likes.clear();
       for (const d of qs.docs) { const v = d.data() || {}; SHF.likes.set(d.id, Array.isArray(v.pids) ? v.pids.filter(p => typeof p === 'string') : []); }
