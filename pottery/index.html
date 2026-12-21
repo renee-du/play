@@ -21,7 +21,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 #steps.dark{--s-ink:#f3ebdf;--s-on:#2a211b;--s-dim:rgba(243,235,223,.42);--s-line:rgba(243,235,223,.25)}
 /* bare icons: upcoming steps dim, the current one in a drawn ring, finished ones the same ring filled in */
 #steps i{display:grid;place-items:center;width:34px;height:34px;box-sizing:border-box;border-radius:50%;border:1.5px solid transparent;color:var(--s-dim);transition:color .45s,background-color .45s,border-color .45s}
-#steps i svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#steps i svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #steps i .ck{display:none}
 #steps i.now{border-color:var(--s-ink);color:var(--s-ink)}
 #steps i.done{border-color:var(--s-ink);background:var(--s-ink);color:var(--s-on)}
@@ -61,7 +61,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--clay);outline-o
 .tool svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .tool:hover{color:var(--paper)}
 .tool.on{color:var(--ink);background:var(--paper)}
-@media (max-width:560px){#steps{top:calc(env(safe-area-inset-top,0px) + 60px)}#steps i{width:30px;height:30px}#steps i svg{width:17px;height:17px}.tools{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);transform:none;flex-direction:row;left:50%;translate:-50% 0}.tool{width:44px;height:44px}#next{bottom:calc(env(safe-area-inset-bottom,0px) + 214px);right:16px;width:56px;height:56px}}
+@media (max-width:560px){#steps{top:calc(env(safe-area-inset-top,0px) + 60px)}#steps i{width:30px;height:30px}#steps i svg{width:19px;height:19px}.tools{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);transform:none;flex-direction:row;left:50%;translate:-50% 0}.tool{width:44px;height:44px}#next{bottom:calc(env(safe-area-inset-bottom,0px) + 214px);right:16px;width:56px;height:56px}}
 
 #revealUI{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);transform:translateX(-50%);z-index:4;display:flex;gap:12px;padding:6px;border-radius:40px;background:rgba(40,31,25,.6)}
 #revealUI .round{width:50px;height:50px}
