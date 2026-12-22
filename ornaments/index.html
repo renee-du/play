@@ -1418,20 +1418,7 @@ function stepReform(rdt) {
 /* ------------------------------------------------------------------- loop */
 let last = performance.now(), glintT = 0;
 let DT_MAX = .05;
-// when a lot of glass is flying and frames start to drop, render a little softer for a moment (never below the screen's own 1x),
-// then sharpen back once it calms; the finished window always renders at full sharpness, so saved and shared pictures stay crisp
-const ADAPT = { pr: DPR, ft: 16, slowT: 0, fastT: 0 };
-function adaptRes(ms, rdt) {
-  ADAPT.ft += (Math.min(ms, 100) - ADAPT.ft) * .1;
-  let want = ADAPT.pr;
-  if (WIN.mode) want = DPR;
-  else if (ADAPT.ft > 24) { ADAPT.slowT += rdt; ADAPT.fastT = 0; if (ADAPT.slowT > .4) { want = Math.max(1, ADAPT.pr - .25); ADAPT.slowT = 0; } }
-  else if (ADAPT.ft < 15) { ADAPT.fastT += rdt; ADAPT.slowT = 0; if (ADAPT.fastT > 1.5) { want = Math.min(DPR, ADAPT.pr + .25); ADAPT.fastT = 0; } }
-  else { ADAPT.slowT = ADAPT.fastT = 0; }
-  if (want !== ADAPT.pr) { ADAPT.pr = want; renderer.setPixelRatio(want); renderer.setSize(innerWidth, innerHeight); pMat.uniforms.uScale.value = innerHeight * want * .5; }
-}
 function frame(now) {
-  adaptRes(now - last, Math.min(.1, (now - last) / 1000));
   const rdt = Math.min(DT_MAX, (now - last) / 1000); last = now;
   let ts = 1;
   if (freezeT > 0) { freezeT -= rdt; ts = .02; } else if (slowT > 0) { slowT -= rdt; const u = 1 - slowT / slowDur; ts = lerp(slowMin, 1, u * u); }
@@ -2134,7 +2121,7 @@ cv.addEventListener('wheel', e => {
 }, { passive: false });
 document.addEventListener('mouseleave', () => { if (!HAM.touch) { HAM.vis = 0; hoverXY = null; } });
 addEventListener('resize', () => {
-  renderer.setSize(innerWidth, innerHeight); pMat.uniforms.uScale.value = innerHeight * ADAPT.pr * .5;
+  renderer.setSize(innerWidth, innerHeight); pMat.uniforms.uScale.value = innerHeight * DPR * .5;
   const tall = innerWidth / innerHeight < .9;
   if ((tall ? 'tall' : 'wide') !== layoutKey && !objs.some(o => o.broken)) buildObjects(); else fitCamera(false);
 });
@@ -2143,7 +2130,7 @@ document.getElementById('reset').addEventListener('click', () => startReform());
 window.__smash = { paneRect: () => { const W = WIN; if (!W.panel) return null; W.panel.updateMatrixWorld(true); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const v = W.panel.localToWorld(new THREE.Vector3(x * W.Wp / 2, y * W.Hp / 2, 0)).project(camera), sx = (v.x + 1) / 2 * innerWidth, sy = (1 - v.y) / 2 * innerHeight; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); } return [x0, y0, x1, y1]; }, objR: k => { const o = objs.find(q => q.kind === k); if (!o) return 0; const c = new THREE.Vector3(o.x, o.H * .5, o.z).project(camera), e = new THREE.Vector3(o.x + o.def.R, o.H * .5, o.z).project(camera); return Math.abs(e.x - c.x) / 2 * innerWidth; }, pickAt, strike, charging: () => CH.on ? +chargeLevel().toFixed(2) : false, hamK: () => HAM.k, share: () => { SHOT.want = true; }, openGallery, state: () => ({ objs: objs.map(o => [o.kind, o.broken]), shards: shards.length, statics: statics.length, flying: shards.filter(s => !s.asleep).length }),
   shardScreen: () => { const s = pick(shards); if (!s) return null; const v = s.mesh.position.clone().project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; },
   reform: () => startReform(), reforming: () => !!reform, objs: () => objs, THREE, win: () => WIN.mode, winObj: () => WIN, enterWindow, dtMax: v => { DT_MAX = v; }, spin: a => { WIN.spin = a; },
-  gl: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pr: renderer.getPixelRatio() }), footprint, cam: () => camera, screen: kind => { const o = objs.find(q => q.kind === kind && !q.broken); if (!o) return null; const v = new THREE.Vector3(o.x, o.def.flat ? .015 : o.H * .55, o.z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; } };
+  gl: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pr: renderer.getPixelRatio(), programs: renderer.info.programs.length }), footprint, cam: () => camera, screen: kind => { const o = objs.find(q => q.kind === kind && !q.broken); if (!o) return null; const v = new THREE.Vector3(o.x, o.def.flat ? .015 : o.H * .55, o.z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; } };
 
 /* ---------------------------------------------------------- the gallery */
 // a finished window can be named and shared; everyone's windows hang together, newest or most liked first
@@ -2273,6 +2260,8 @@ $('sortNew').addEventListener('click', () => { menuOpen(false); if (GAL.sort !==
 gal.addEventListener('scroll', () => { if (gal.scrollHeight - gal.scrollTop - gal.clientHeight < 900) loadMore(); }, { passive: true });
 addEventListener('keydown', e => { if (e.key === 'Escape' && sheet.classList.contains('open')) { sheet.classList.remove('open'); return; } if (e.key !== 'Escape' || !gal.classList.contains('open') || sheet.classList.contains('open')) return; if (filtMenu.classList.contains('open')) { menuOpen(false); filtBtn.focus(); } else gal.classList.remove('open'); });
 buildObjects();
+// build every shader now, while the page loads (the hammer and its aim ring are hidden until the first tap), so the first smash doesn't stall
+hammer.visible = aim.visible = true; try { renderer.compile(scene, camera); } catch (e) { } hammer.visible = aim.visible = false;
 requestAnimationFrame(frame);
 requestAnimationFrame(() => document.getElementById('veil').classList.add('gone'));
 </script>
